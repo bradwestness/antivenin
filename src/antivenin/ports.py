@@ -5,8 +5,8 @@ from verifiedmark.syntax import is_safe_relative_path
 from .arithmetic import at_boundary
 from .errors import VerificationError
 from .logic import Term
-from .safety import Requirement
-from .sequences import decode, path_predicate
+from .safety import Requirement, RequirementAlternative
+from .sequences import ascii_predicate, decode, path_predicate
 from .value_types import Port
 
 
@@ -36,7 +36,14 @@ def lower_port_call(
         if not (path.startswith('"') and is_safe_relative_path(decode(path, str))):
             checks += (
                 Requirement(
-                    path_predicate(path), "Virtual filesystem path may escape its root.", line
+                    path_predicate(path),
+                    "Virtual filesystem path may escape its root.",
+                    line,
+                    # The ASCII alphanumeric alphabet contains no forbidden path characters.
+                    RequirementAlternative(
+                        ascii_predicate("is_ascii_alphanumeric", str, path),
+                        f'(not (= {path} ""))',
+                    ),
                 ),
             )
     if port.returns is type(None):
