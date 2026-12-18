@@ -225,7 +225,7 @@ def prove_obligations(obligations, base, proof, z3, spec, name) -> Diagnostic | 
     for obligation in obligations:
         counterexample = f"{base}(assert {unary('not', obligation.postcondition).smt})\n"
         try:
-            if status(z3, counterexample) == "unsat":
+            if status(z3, counterexample, cacheable=True) == "unsat":
                 continue
             inputs = model(z3, counterexample, proof)
         except SolverIndeterminate as error:

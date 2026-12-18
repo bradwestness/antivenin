@@ -43,6 +43,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "verify":
             target.add_argument("--z3", default=z3_default)
             target.add_argument(
+                "--cache-dir", type=Path, help="Reuse proofs in a trusted local cache directory."
+            )
+            target.add_argument(
                 "--timeout-ms",
                 type=_solver_timeout,
                 default=DEFAULT_TIMEOUT_MS,
@@ -69,11 +72,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     report = run(
         args.paths,
         proof=proof,
-        z3=Solver(args.z3, args.timeout_ms) if proof else "z3",
+        z3=_verification_solver(args) if proof else "z3",
         required_specs=required,
     )
     _print_report(report, json_output=args.json)
     return 0 if report["passed"] else 1
+
+
+def _verification_solver(args: argparse.Namespace) -> Solver:
+    solver = Solver(args.z3, args.timeout_ms)
+    return solver if args.cache_dir is None else solver.with_cache(args.cache_dir)
 
 
 def _solver_timeout(raw: str) -> int:

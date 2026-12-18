@@ -15,8 +15,6 @@ Shipped items move to [CHANGELOG.md](CHANGELOG.md).
 
 ## Next
 
-- Add a persistent proof cache keyed by the verifier, solver, profile, and
-  checked source and dependency snapshots.
 - Expose the VerifiedMark MCP oracle for spec parsing and verification.
 
 ## Later
