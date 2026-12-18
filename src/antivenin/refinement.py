@@ -1,26 +1,27 @@
 """Resolve local interface specs and construct behavioral-subtyping proofs."""
 
-import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from verifiedmark import SpecDocument, parse_document
+from verifiedmark import SpecDocument
 
-from .arithmetic import narrower_overflow
 from .constants import constants_for
-from .document import FunctionSpec, MarkdownAdapter, adapt, declared_capabilities, functions_in
+from .document import (
+    FunctionSpec,
+    MarkdownAdapter,
+    declared_capabilities,
+    functions_in,
+    verify_function_profile,
+)
 from .errors import VerificationError
 from .invariants import RecordModel, record_model
 from .logic import Term, conjunction, literal
-from .manifests import effective_document
 from .modular import Callee
 from .proof import Obligation, Proof, build_proof, integer_domains, parameters, preconditions
 from .records import Records, check_named_type
 from .safety import Requirement
 from .source import ReturnPath
 from .value_types import NamedType, Value
-
-INTERFACE_NAME = re.compile(r"[A-Za-z_][A-Za-z_0-9-]*(?:/[A-Za-z_][A-Za-z_0-9-]*)*")
 
 
 @dataclass(frozen=True)
@@ -31,70 +32,6 @@ class Interface:
     constants: dict[str, Value]
     target: NamedType | None = None
     model: RecordModel | None = None
-
-
-def resolve_interfaces(
-    path: Path, document: SpecDocument, records: Records | None = None
-) -> list[Interface]:
-    interfaces = []
-    caps = declared_capabilities(document)
-    for reference in document.implements:
-        if INTERFACE_NAME.fullmatch(reference.interface) is None:
-            raise VerificationError(
-                "Expected a local interface name.",
-                stage="dependencies",
-                line=reference.line,
-            )
-        folder = path.parent.resolve()
-        basename = reference.interface.rsplit("/", 1)[-1]
-        target = path.parent / f"{basename}.py.v.md"
-        if target.resolve().parent != folder or not target.is_file():
-            raise VerificationError(
-                f"Could not resolve local interface {reference.interface!r}.",
-                stage="dependencies",
-                line=reference.line,
-            )
-        interface, markdown = read_interface(target, reference.interface, reference.line)
-        interface = effective_document(target, interface, markdown)
-        if not narrower_overflow(interface.limits.overflow, document.limits.overflow):
-            raise VerificationError(
-                "Implementation arithmetic mode conflicts with the interface limit.",
-                stage="dependencies",
-                line=reference.line,
-            )
-        if caps - declared_capabilities(interface):
-            raise VerificationError(
-                "Implementation permissions exceed the interface ceiling.",
-                stage="capabilities",
-                line=reference.line,
-            )
-        interfaces.append(
-            compile_interface(
-                target,
-                interface,
-                markdown,
-                records or {},
-                target=NamedType(reference.target) if reference.target is not None else None,
-            )
-        )
-    return interfaces
-
-
-def read_interface(path: Path, name: str, line: int) -> tuple[SpecDocument, MarkdownAdapter]:
-    adapted, markdown = adapt(path.read_text(encoding="utf-8"))
-    parsed = parse_document(adapted, spec_path=str(path))
-    doc = parsed.spec
-    if doc is None or doc.document_kind != "interface":
-        raise VerificationError(
-            f"{name!r} does not resolve to a valid interface.", stage="dependencies", line=line
-        )
-    if doc.name != name:
-        raise VerificationError(
-            f"Interface document ID {doc.name!r} does not match {name!r}.",
-            stage="dependencies",
-            line=line,
-        )
-    return doc, markdown
 
 
 def compile_interface(
@@ -115,6 +52,9 @@ def compile_interface(
     constants = constants_for(document)
     model = record_model(document, records, constants)
     check_interface_contracts(specs, constants, model)
+    capabilities = declared_capabilities(document)
+    for spec in specs:
+        verify_function_profile(spec, capabilities)
     return Interface(document.name, path, specs, constants, target, model)
 
 
@@ -140,7 +80,12 @@ def overlays_for(
             if method.function.name != spec.function.name:
                 continue
             overlay = build_proof(
-                method, actual.names, paths, interface.constants, records=interface.model
+                method,
+                actual.names,
+                paths,
+                interface.constants,
+                records=interface.model,
+                host_terms=actual.host_terms,
             )
             obligations = [
                 Obligation(

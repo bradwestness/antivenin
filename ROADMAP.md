@@ -1,8 +1,6 @@
 # Roadmap
 
-- Complete [VerifiedMark Core 0.2.0 conformance](CONFORMANCE.md). Expand the
-  Core virtual host fixtures for sessions and orders, then verify dependency
-  topology, interface bindings, and attested cross-profile imports.
-- Publish the canonical Python profile draft and shared Python fixture manifest
-  from the VerifiedMark contribution branch. Pin the resulting upstream version
-  when it is published.
+- Publish the draft Python profile and shared Python verdict vectors from the
+  VerifiedMark contribution branch. Pin the published profile version.
+- Exercise larger Python application boundaries in the Django Polls case study
+  as the profile settles.

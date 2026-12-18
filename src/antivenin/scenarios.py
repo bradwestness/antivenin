@@ -8,20 +8,24 @@ from datetime import datetime, timezone
 
 from verifiedmark import Diagnostic, SpecScenario
 
-from .arithmetic import accepts_value
 from .document import FunctionSpec
 from .errors import VerificationError
-from .signature import ports_for, scalar_literal
-from .source import call_arguments
+from .examples import FixtureData, checked_cell
+from .invocations import CALL, Invocation, invoke, parse_invocation
+from .records import Records, from_python
+from .signature import scalar_literal
 from .string_literals import STRING, STRING_TOKEN, decode_string
-from .value_types import OPTIONALS, Port, Value, report_value
+from .value_types import Value, report_value
 from .virtual_host import Clock, File, Response, Row, VirtualHost, virtual_path
 
-CLOCK = re.compile(r"""clock\s*=\s*(['"])(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)\1""")
+CLOCK = re.compile(
+    r"""clock\s*=\s*(['"])(\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.[0-9]+)?)(?:[Zz]|\+00:00)\1"""
+)
 STORAGE = re.compile(r"(db|fs)\[(" + STRING_TOKEN + r"|-?[0-9]+)\]\s*(.*)")
-HTTP = re.compile(r"http ([A-Z]+) (" + STRING_TOKEN + r")\s+(.+)")
+HTTP = re.compile(r"http ([A-Za-z0-9!#$%&'*+.^_`|~-]+) (" + STRING_TOKEN + r")\s+(.+)")
 ADVANCE = re.compile(r"advance_clock\(([0-9]+)\s*(ms|s|m|h)\)")
-SEED = re.compile(r"seed\s*=\s*([0-9]+)")
+ASSERTION = re.compile(r"(returns|stdout)\s+(==|contains)\s+(.+)")
+SEED = re.compile(r"seed\s*=\s*(-?[0-9]+)")
 MILLISECONDS = {"ms": 1, "s": 1000, "m": 60_000, "h": 3_600_000}
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
@@ -29,14 +33,6 @@ EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 @dataclass(frozen=True)
 class Seed:
     value: int
-
-
-@dataclass(frozen=True)
-class Invoke:
-    function: str
-    args: list[Value]
-    kwargs: dict[str, Value]
-    ports: dict[str, Port]
 
 
 @dataclass(frozen=True)
@@ -59,7 +55,10 @@ class Scenario:
     function: str
     label: str
     line: int
-    steps: list[tuple[int, Clock | Row | File | Response | Seed | Invoke | Expect | ExpectRequest]]
+    records: Records
+    steps: list[
+        tuple[int, Clock | Row | File | Response | Seed | Invocation | Expect | ExpectRequest]
+    ]
 
     @property
     def id(self) -> str:
@@ -94,15 +93,6 @@ def as_bytes(item: Value) -> bytes:
     if isinstance(item, bytes):
         return item
     raise ValueError("Expected a text or byte literal.")
-
-
-def typed_scalar(spec: FunctionSpec, kind, item: Value) -> Value:
-    scalar = OPTIONALS.get(kind, kind)
-    if scalar is bytes and item is not None:
-        item = as_bytes(item)
-    if not accepts_value(kind, spec.overflow, item):
-        raise ValueError("Scenario value does not match its declared type or arithmetic domain.")
-    return item
 
 
 def storage_step(match: re.Match, setup: bool) -> Row | File:
@@ -146,40 +136,16 @@ def http_step(match: re.Match, setup: bool) -> Response | ExpectRequest:
     return Response(method, url, int(response[1]), as_bytes(value(response[2])))
 
 
-def invoke(spec: FunctionSpec, text: str, ports: dict[str, Port]) -> Invoke:
-    call = ast.parse(text, mode="eval").body
-    if (
-        not isinstance(call, ast.Call)
-        or not isinstance(call.func, ast.Name)
-        or call.func.id != spec.function.name
-    ):
-        raise ValueError("A scenario must call its enclosing function.")
-    args, kwargs = call_arguments(call, expression_value)
-    if kwargs.keys() & ports.keys():
-        raise ValueError("Scenario capability ports are injected by the runner.")
-    bound = spec.signature.bind(*args, **kwargs, **ports)
-    bound.apply_defaults()
-    converted = {
-        name: typed_scalar(spec, spec.signature.parameters[name].annotation, arg)
-        for name, arg in bound.arguments.items()
-        if name not in ports
-    }
-    arg_names = list(bound.arguments)[: len(args)]
-    return Invoke(
-        spec.function.name,
-        [converted[name] for name in arg_names],
-        {name: converted[name] for name in kwargs},
-        ports,
-    )
-
-
 def setup_step(text: str) -> Clock | Row | File | Response | Seed:
     if match := SEED.fullmatch(text):
         return Seed(int(match[1]))
     if match := CLOCK.fullmatch(text):
-        instant = datetime.fromisoformat(match[2].removesuffix("Z") + "+00:00")
+        whole, _, fraction = match[2].partition(".")
+        instant = datetime.fromisoformat(whole + "+00:00")
         elapsed = instant - EPOCH
-        return Clock((elapsed.days * 86400 + elapsed.seconds) * 1000 + elapsed.microseconds // 1000)
+        return Clock(
+            (elapsed.days * 86400 + elapsed.seconds) * 1000 + int(fraction[:3].ljust(3, "0"))
+        )
     if match := STORAGE.fullmatch(text):
         return storage_step(match, setup=True)
     if match := HTTP.fullmatch(text):
@@ -187,29 +153,15 @@ def setup_step(text: str) -> Clock | Row | File | Response | Seed:
     raise ValueError("Unsupported setup clause for these capabilities.")
 
 
-def parse_step(spec: FunctionSpec, kind: str, text: str, ports: dict[str, Port]):
-    if kind == "given":
-        return setup_step(text)
-    if kind == "when":
-        if match := ADVANCE.fullmatch(text):
-            return Clock(int(match[1]) * MILLISECONDS[match[2]], advance=True)
-        return invoke(spec, text, ports)
-    if kind == "then":
-        return expect_step(spec, text)
-    raise ValueError(f"Unsupported {kind!r} scenario clause for these capabilities.")
-
-
-def expect_step(spec: FunctionSpec, text: str) -> Expect | Row | File | ExpectRequest:
-    if match := re.fullmatch(r"(returns|stdout)\s+(==|contains)\s+(.+)", text):
+def expect_step(
+    spec: FunctionSpec, text: str, data: FixtureData, line: int
+) -> Expect | Row | File | ExpectRequest:
+    if match := ASSERTION.fullmatch(text):
         target, operator, raw = match.groups()
         stdout = target == "stdout"
         contains = operator == "contains"
-        item = value(raw)
-        if stdout or contains:
-            item = as_bytes(item)
-        else:
-            item = typed_scalar(spec, spec.signature.return_annotation, item)
-        return Expect(item, stdout, contains)
+        kind = bytes if stdout or contains else spec.signature.return_annotation
+        return Expect(checked_cell(data, raw, kind, spec.overflow, line), stdout, contains)
     if match := STORAGE.fullmatch(text):
         return storage_step(match, setup=False)
     if match := HTTP.fullmatch(text):
@@ -217,21 +169,41 @@ def expect_step(spec: FunctionSpec, text: str) -> Expect | Row | File | ExpectRe
     raise ValueError("Unsupported scenario assertion.")
 
 
+def validate_assertion(text: str) -> None:
+    if ASSERTION.fullmatch(text):
+        return
+    if match := STORAGE.fullmatch(text):
+        storage_step(match, setup=False)
+    elif match := HTTP.fullmatch(text):
+        http_step(match, setup=False)
+    else:
+        raise ValueError("Unsupported scenario assertion.")
+
+
 def compile_scenario(
-    spec: FunctionSpec, scenario: SpecScenario, lines: list[int], exports: dict[str, FunctionSpec]
+    spec: FunctionSpec,
+    scenario: SpecScenario,
+    lines: list[int],
+    exports: dict[str, FunctionSpec],
+    data: FixtureData,
 ) -> Scenario:
     history = ScenarioOrder()
     current = spec
     compiled = []
     for entry, line in zip(scenario.steps, lines[1:], strict=True):
         try:
-            if entry.kind == "when":
-                target = entry.expression.partition("(")[0].strip()
-                if target != "advance_clock":
-                    if target not in exports:
-                        raise ValueError(f"Scenario calls unknown exported function {target!r}.")
-                    current = exports[target]
-            step = parse_step(current, entry.kind, entry.expression, ports_for(current.signature))
+            text = entry.expression
+            if entry.kind == "given":
+                step = setup_step(text)
+            elif entry.kind == "then":
+                step = expect_step(current, text, data, line)
+            elif match := ADVANCE.fullmatch(text):
+                step = Clock(int(match[1]) * MILLISECONDS[match[2]], advance=True)
+            elif (call := CALL.fullmatch(text)) and call[1] in exports:
+                current = exports[call[1]]
+                step = parse_invocation(current, call[2], data, line)
+            else:
+                raise ValueError("A scenario When must call an exported function or advance_clock.")
             history.record(entry.kind, step)
         except (SyntaxError, ValueError, TypeError) as error:
             raise VerificationError(str(error), stage="parse", line=line) from error
@@ -240,7 +212,7 @@ def compile_scenario(
         raise VerificationError(
             "Every scenario must exercise and assert a call.", stage="parse", line=lines[0]
         )
-    return Scenario(spec.function.name, scenario.label, lines[0], compiled)
+    return Scenario(spec.function.name, scenario.label, lines[0], data.records, compiled)
 
 
 @dataclass
@@ -250,7 +222,7 @@ class ScenarioOrder:
     asserted: bool = False
     seeded: bool = False
 
-    def record(self, kind: str, step: Clock | Row | Seed | Invoke | Expect) -> None:
+    def record(self, kind: str, step: Clock | Row | Seed | Invocation | Expect) -> None:
         if kind == "given" and self.started:
             raise ValueError("Scenario setup must precede all When and Then clauses.")
         if kind == "when":
@@ -259,7 +231,7 @@ class ScenarioOrder:
             if self.seeded:
                 raise ValueError("Set the scenario seed once.")
             self.seeded = True
-        if isinstance(step, Invoke):
+        if isinstance(step, Invocation):
             self.called, self.asserted = True, False
         if kind == "then":
             if not self.called:
@@ -267,16 +239,21 @@ class ScenarioOrder:
             self.asserted = True
 
 
-def scenarios_for(spec: FunctionSpec, specs: list[FunctionSpec]) -> list[Scenario]:
+def scenarios_for(
+    spec: FunctionSpec, specs: list[FunctionSpec], data: FixtureData
+) -> list[Scenario]:
     exports = {item.function.name: item for item in specs}
     return [
-        compile_scenario(spec, scenario, lines, exports)
+        compile_scenario(spec, scenario, lines, exports, data)
         for scenario, lines in zip(spec.function.scenarios, spec.scenario_lines, strict=True)
     ]
 
 
 def run_scenario(namespace: dict, scenario: Scenario, spec: str) -> Diagnostic | None:
-    host = VirtualHost(rng=random.Random(scenario.seed))
+    starting_clock = next(
+        (step.value for _, step in scenario.steps if isinstance(step, Seed)), None
+    )
+    host = VirtualHost(rng=random.Random(scenario.seed), clock_ms=starting_clock)
     actual = None
     for line, step in scenario.steps:
         try:
@@ -289,13 +266,9 @@ def run_scenario(namespace: dict, scenario: Scenario, spec: str) -> Diagnostic |
                 case Clock() | Row(setup=True) | File(setup=True) | Response():
                     host.apply_setup(step)
                     continue
-                case Invoke(function=function, args=args, kwargs=kwargs, ports=ports):
+                case Invocation():
                     host.stdout = b""
-                    actual = namespace[function](
-                        *args,
-                        **kwargs,
-                        **{name: getattr(host, port.parameter) for name, port in ports.items()},
-                    )
+                    actual = from_python(invoke(step, namespace, host), scenario.records, namespace)
                     continue
                 case _:
                     expected, observed = observe(step, host, actual)
@@ -343,8 +316,11 @@ def scenario_diagnostic(
         line=line,
         witness={
             "kind": "scenario",
-            "seed": scenario.seed,
-            "inputs": {"scenario": scenario.label},
+            "seed": abs(scenario.seed),
+            "inputs": {
+                "scenario": scenario.label,
+                **({"scenario_seed": scenario.seed} if scenario.seed < 0 else {}),
+            },
             "expected": report_value(expected),
             "actual": report_value(actual),
         },

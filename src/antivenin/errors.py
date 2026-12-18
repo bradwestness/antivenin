@@ -22,3 +22,26 @@ class VerificationError(ValueError):
             target=target,
             line=self.line,
         )
+
+
+GATES = (
+    "parse",
+    "dependencies",
+    "check",
+    "capabilities",
+    "export",
+    "proof",
+    "budget",
+    "scenario",
+    "simulate",
+    "coverage",
+    "mutation",
+)
+
+
+def earliest_diagnostics(issues: list[Diagnostic]) -> list[Diagnostic]:
+    if not issues:
+        return []
+    stages = {name: index for index, name in enumerate(GATES)}
+    priority = min(stages.get(issue.stage, len(stages)) for issue in issues)
+    return [issue for issue in issues if stages.get(issue.stage, len(stages)) == priority]

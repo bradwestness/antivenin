@@ -31,7 +31,7 @@ class RecordTests(unittest.TestCase):
     def test_proof_uses_the_invariant_and_executes_all_record_fixture_forms(self):
         report = self.verify()
         self.assertTrue(report["passed"], report)
-        self.assertEqual(report["summary"]["examples_checked"], 5)
+        self.assertEqual(report["summary"]["examples_checked"], 7)
 
     def test_bad_record_return_has_typed_input_witness(self):
         text = self.code.read_text().replace("return Counter(1000)", "return Counter(1001)")
@@ -41,6 +41,19 @@ class RecordTests(unittest.TestCase):
         witness = issue["witness"]["inputs"]
         self.assertIn(witness["c"]["value"], range(1001))
         self.assertGreater(witness["delta"] + witness["c"]["value"], 1000)
+
+    def test_linked_module_inherits_record_invariants(self):
+        consumer = self.spec.with_name("counter_service.py.v.md")
+        self.assertTrue(run([consumer], proof=True, z3=Z3)["passed"])
+        implementation = self.spec.with_name("counter_service.py")
+        implementation.write_text(
+            implementation.read_text().replace(
+                "return counter.increment(current, amount)", "return Counter(1001)"
+            )
+        )
+        [issue] = run([consumer], proof=True, z3=Z3)["diagnostics"]
+        self.assertEqual(issue["stage"], "proof")
+        self.assertIn("Counter invariant", issue["message"])
 
     def test_unknown_invariant_fields_fail(self):
         self.spec.write_text(self.spec.read_text().replace("0 <= value <=", "0 <= Value <="))

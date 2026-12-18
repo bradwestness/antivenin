@@ -19,6 +19,7 @@ class RecordModel:
     invariants: dict[NamedType, list[SpecInvariant]]
     constants: dict[str, Value]
     overflow: str
+    inherited: tuple["RecordModel", ...] = ()
 
     def constraints(self, term: Term, line: int | None = None) -> list[Requirement]:
         checks = [*boundary_checks(term, self.overflow, line), *sequence_checks(term)]
@@ -36,6 +37,9 @@ class RecordModel:
                 )
         if not isinstance(definition, Record):
             return checks
+        for parent in self.inherited:
+            if parent.records.get(term.sort) is definition:
+                checks.extend(parent.constraints(term, line))
         fields = self.fields(term)
         for field in fields.values():
             checks.extend(self.constraints(field, line))
@@ -62,9 +66,14 @@ class RecordModel:
         ).parse()
 
 
-def record_model(doc: SpecDocument, records: Records, constants: dict[str, Value]) -> RecordModel:
+def record_model(
+    doc: SpecDocument,
+    records: Records,
+    constants: dict[str, Value],
+    inherited: tuple[RecordModel, ...] = (),
+) -> RecordModel:
     invariants: dict[NamedType, list[SpecInvariant]] = {}
-    model = RecordModel(records, invariants, constants, doc.limits.overflow)
+    model = RecordModel(records, invariants, constants, doc.limits.overflow, inherited)
     for invariant in doc.invariants:
         kind = NamedType(invariant.type_name)
         if not isinstance(records.get(kind), Record) or not records[kind].fields:

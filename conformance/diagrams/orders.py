@@ -28,7 +28,7 @@ class Rejected:
 TransitionResult = Applied | Rejected
 
 
-def step_order(state: OrderState, event: OrderEvent) -> TransitionResult:
+def step_order(*, state: OrderState, event: OrderEvent) -> TransitionResult:
     if state == OrderState.Pending and event == OrderEvent.Authorize:
         return Applied(OrderState.Authorized)
     if state == OrderState.Pending and event == OrderEvent.Cancel:
@@ -38,5 +38,5 @@ def step_order(state: OrderState, event: OrderEvent) -> TransitionResult:
     return Rejected(1)
 
 
-def is_terminal(state: OrderState) -> bool:
+def is_terminal(*, state: OrderState) -> bool:
     return state == OrderState.Shipped or state == OrderState.Cancelled

@@ -12,9 +12,14 @@
 - Add deterministic clock and database ports, a lending example, and native test suites.
 - Add scalar fuzzing, seeded simulation with virtual resource replay, monotonic
   directory permissions, and SMT refinement of local pure interfaces.
-- Check the frozen Core 0.2.0 corpus and shared Python verdict vectors. Reports identify
-  partial conformance, and the full-conformance gate reports unresolved requirements.
+- Require VerifiedMark Core 0.2.0 conformance in CI. The audit checks the frozen
+  Core corpus and executable Python fixtures.
 - Verify checked and bit-vector integer contracts, binary64 arithmetic, and
   structural invariants on frozen Python dataclasses.
 - Execute Mermaid sequence diagrams and exhaustively check state machines over
   Python enums and explicit transition result variants.
+- Add all four standard fuzz generators, typed stateful scenarios, and virtual
+  byte-valued storage, HTTP, filesystem, RNG, clock, and stdout.
+- Verify local module calls, interface bindings and topology, and require matching
+  content attestations for foreign VerifiedMark specs.
+- Carry record invariants and capability ports across checked module imports.

@@ -85,12 +85,21 @@ def verify_module(module: CheckedModule, z3: str) -> tuple[int, Diagnostic | Non
     return total + len(module.proofs), None
 
 
-def module_namespace(module: CheckedModule) -> dict:
+def module_namespace(module: CheckedModule, checked: dict | None = None) -> dict:
+    if checked is None:
+        checked = {}
+    if namespace := checked.get(module.path.resolve()):
+        return namespace
     imports = {}
     for alias, child in module.children.items():
-        namespace = module_namespace(child)
+        namespace = module_namespace(child, checked)
         imports[alias] = SimpleNamespace(**{name: namespace[name] for name in child.exports})
-    return namespace_for(module.code, imports)
+        imports.update(
+            {name: namespace[name] for name, owner in module.type_imports.items() if owner == alias}
+        )
+    namespace = namespace_for(module.code, imports)
+    checked[module.path.resolve()] = namespace
+    return namespace
 
 
 def run_scenarios(module: CheckedModule) -> tuple[int, Diagnostic | None]:
@@ -162,6 +171,25 @@ def run_simulations(module: CheckedModule, z3: str) -> tuple[int, Diagnostic | N
     return total, None
 
 
+def execution_order(roots: list[CheckedModule]) -> list[CheckedModule]:
+    ordered = {}
+    fingerprints = {}
+
+    def include(module: CheckedModule):
+        if id(module) not in fingerprints:
+            children = tuple((alias, include(child)) for alias, child in module.children.items())
+            for dependency in module.linked_modules:
+                include(dependency)
+            key = module.path.resolve(), children
+            fingerprints[id(module)] = key
+            ordered.setdefault(key, module)
+        return fingerprints[id(module)]
+
+    for module in roots:
+        include(module)
+    return list(ordered.values())
+
+
 def run_pipeline(checked: Scan, z3: str, counters: Counters) -> None:
     if checked.diagnostics:
         return
@@ -188,7 +216,7 @@ def run_pipeline(checked: Scan, z3: str, counters: Counters) -> None:
             else:
                 checked.diagnostics.append(issue)
                 return
-        active = remaining
+        active = execution_order(remaining) if metric == "proofs" else remaining
     for module in active:
         if module.expected is not None:
             checked.diagnostics.append(

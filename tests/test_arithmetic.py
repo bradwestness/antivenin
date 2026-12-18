@@ -34,11 +34,11 @@ class ArithmeticTests(unittest.TestCase):
         file.write_text(original.replace(old, new))
 
     def test_checked_and_wrapping_examples_execute_as_python(self):
-        for name in ("checked", "wrapping", "floating"):
+        for name, proofs in (("checked", 2), ("wrapping", 2), ("floating", 5)):
             with self.subTest(name=name):
                 report = self.verify(name)
                 self.assertTrue(report["passed"], report)
-                self.assertEqual(report["summary"]["proofs_proved"], 2)
+                self.assertEqual(report["summary"]["proofs_proved"], proofs)
 
     def test_checked_overflow_in_discarded_assignment(self):
         self.change("checked.py", "return value + 1", "discarded = value - 1\n    return value + 1")

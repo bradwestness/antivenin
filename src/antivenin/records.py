@@ -7,10 +7,21 @@ from inspect import Parameter, Signature
 
 from .arithmetic import at_boundary
 from .errors import VerificationError
-from .logic import Term, binary, is_none, literal, optional_declaration, present, smt_sort
-from .safety import Requirement
+from .logic import (
+    Term,
+    binary,
+    conjunction,
+    is_none,
+    literal,
+    optional_declaration,
+    present,
+    require,
+    smt_sort,
+    unary,
+)
+from .safety import Requirement, under
 from .signature import scalar_annotation
-from .value_types import EnumValue, NamedType, RecordValue, Sort, Value, payload_type
+from .value_types import EnumValue, NamedType, OptionalType, RecordValue, Sort, Value, payload_type
 
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
 
@@ -122,10 +133,42 @@ class VariantUnion:
 Records = dict[NamedType, Record | Enumeration | VariantUnion]
 
 
+def shape_dependencies(definition: Record | Enumeration | VariantUnion) -> tuple[NamedType, ...]:
+    if isinstance(definition, VariantUnion):
+        return definition.variants
+    if isinstance(definition, Record):
+        return tuple(
+            kind
+            for field in definition.fields.values()
+            if isinstance(kind := payload_type(field) or field, NamedType)
+        )
+    return ()
+
+
+def ordered_records(records: Records) -> Records:
+    ordered: Records = {}
+
+    def visit(kind: NamedType) -> None:
+        if kind in ordered:
+            return
+        if kind not in records:
+            raise VerificationError(
+                f"Import the linked record type {kind.name!r}.", stage="dependencies"
+            )
+        definition = records[kind]
+        for required in shape_dependencies(definition):
+            visit(required)
+        ordered[kind] = definition
+
+    for kind in records:
+        visit(kind)
+    return ordered
+
+
 def named_declarations(records: Records) -> str:
     return "".join(
         definition.declaration() + optional_declaration(definition.kind)
-        for definition in records.values()
+        for definition in ordered_records(records).values()
     )
 
 
@@ -136,17 +179,102 @@ def field_access(records: Records, term: Term, name: str, line: int) -> Term:
     return record.select(term, name, line)
 
 
-def compare(records: Records, operator: str, left: Term, right: Term, line: int) -> Term:
-    if (
-        operator in {"==", "!="}
-        and left.sort == right.sort
-        and isinstance(records.get(left.sort), Enumeration)
-    ):
-        equality = f"(= {left.smt} {right.smt})"
-        return Term(
-            bool, equality if operator == "==" else f"(not {equality})", left.checks + right.checks
+def compare(
+    records: Records, operator: str, left: Term, right: Term, line: int, *, native: bool = False
+) -> Term:
+    if operator not in {"==", "!="}:
+        return binary(operator, left, right, line)
+    if not any(isinstance(kind, (NamedType, OptionalType)) for kind in (left.sort, right.sort)):
+        return binary(operator, left, right, line)
+    same = record_equality(records, left, right, line, native=native)
+    return unary("not", same) if operator == "!=" else same
+
+
+def record_equality(records: Records, left: Term, right: Term, line: int, *, native: bool) -> Term:
+    if isinstance(right.sort, OptionalType):
+        left, right = right, left
+    if isinstance(left.sort, OptionalType):
+        if right.sort not in {left.sort, left.sort.payload, type(None)}:
+            return Term(bool, "false", left.checks + right.checks)
+        right = require(right, left.sort, line)
+        return optional_record_equality(records, left, right, line, native=native)
+    left, right = align_variants(records, left, right)
+    if left.sort != right.sort:
+        return Term(bool, "false", left.checks + right.checks)
+    definition = records[left.sort]
+    if isinstance(definition, Record):
+        terms = [
+            field_equality(
+                records,
+                definition.select(left, name),
+                definition.select(right, name),
+                line,
+                native=native,
+            )
+            for name in definition.fields
+        ]
+        equal = conjunction(terms)
+        return Term(bool, equal.smt, left.checks + right.checks + equal.checks)
+    if isinstance(definition, VariantUnion):
+        return union_equality(records, definition, left, right, line, native=native)
+    return Term(bool, f"(= {left.smt} {right.smt})", left.checks + right.checks)
+
+
+def align_variants(records: Records, left: Term, right: Term) -> tuple[Term, Term]:
+    if isinstance(definition := records.get(left.sort), VariantUnion):
+        right = definition.wrap(right)
+    if isinstance(definition := records.get(right.sort), VariantUnion):
+        left = definition.wrap(left)
+    return left, right
+
+
+def field_equality(records: Records, left: Term, right: Term, line: int, *, native: bool) -> Term:
+    equal = compare(records, "==", left, right, line, native=native)
+    if native and left.sort is float:
+        valid = f"(and (not (fp.isNaN {left.smt})) (not (fp.isNaN {right.smt})))"
+        check = Requirement(valid, "Native record equality requires non-NaN fields.", line)
+        return Term(bool, equal.smt, (*equal.checks, check))
+    if native and left.sort == float | None:
+        checks = tuple(
+            Requirement(
+                f"(or {is_none(value).smt} (not (fp.isNaN {present(value).smt})))",
+                "Native record equality requires non-NaN fields.",
+                line,
+            )
+            for value in (left, right)
         )
-    return binary(operator, left, right, line)
+        return Term(bool, equal.smt, equal.checks + checks)
+    return equal
+
+
+def optional_record_equality(records, left, right, line, *, native):
+    l_none, r_none = is_none(left).smt, is_none(right).smt
+    payload = record_equality(
+        records,
+        present(left.without_checks()),
+        present(right.without_checks()),
+        line,
+        native=native,
+    )
+    both = f"(and (not {l_none}) (not {r_none}))"
+    checks = (*left.checks, *right.checks, *under(payload.checks, both))
+    return Term(bool, f"(ite {l_none} {r_none} (and (not {r_none}) {payload.smt}))", checks)
+
+
+def union_equality(records, definition, left, right, line, *, native):
+    cases, checks = [], [*left.checks, *right.checks]
+    for kind in definition.variants:
+        test = f"(and {definition.is_variant(left, kind.name).smt} {definition.is_variant(right, kind.name).smt})"
+        equal = record_equality(
+            records,
+            definition.payload(left.without_checks(), kind),
+            definition.payload(right.without_checks(), kind),
+            line,
+            native=native,
+        )
+        cases.append(f"(and {test} {equal.smt})")
+        checks.extend(under(equal.checks, test))
+    return Term(bool, "(or " + " ".join(cases) + ")", tuple(checks))
 
 
 def tag(records: Records, term: Term, line: int) -> Term:

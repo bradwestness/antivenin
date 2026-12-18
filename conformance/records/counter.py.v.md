@@ -42,3 +42,18 @@
 | --- | --- |
 | None | None |
 | Counter(8) | Counter(8) |
+
+#### Scenario: use a structured fixture and call a second export
+- When `copy_counter(Counter { value: 8 })`
+- Then `returns == Counter(8)`
+- When `increment(Counter(8), 1)`
+- Then `returns == Counter { value: 9 }`
+
+### `same_count(left: Counter, right: Counter) -> bool`
+
+- Returns `result == (left == right)`
+
+| left | right | returns |
+| --- | --- | --- |
+| Counter(7) | Counter(7) | true |
+| Counter(7) | Counter(8) | false |

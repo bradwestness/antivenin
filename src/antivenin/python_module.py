@@ -19,6 +19,7 @@ class PythonModule:
     records: Records
     code: CodeType
     imports: frozenset[str]
+    type_imports: dict[str, str]
 
 
 def pure_import(node: ast.stmt) -> str | None:
@@ -35,11 +36,11 @@ def pure_import(node: ast.stmt) -> str | None:
 
 
 def module_definitions(
-    body: list[ast.stmt], imported: set[str]
+    body: list[ast.stmt], imported: set[str], external: Records
 ) -> tuple[dict[str, ast.FunctionDef], Records]:
     functions = {}
-    records: Records = {}
-    declared = RESERVED.copy()
+    records: Records = external.copy()
+    declared = RESERVED | {kind.name for kind in records}
     for node in body:
         name = declaration_name(node)
         if name in declared or not IDENTIFIER.fullmatch(name):
@@ -119,20 +120,32 @@ def without_docstring(body: list[ast.stmt]) -> list[ast.stmt]:
 
 
 def parse_python(
-    source: bytes, file: str, linked: dict[str, set[str]] | None = None
+    source: bytes,
+    file: str,
+    linked: dict[str, set[str]] | None = None,
+    linked_types: dict[str, Records] | None = None,
 ) -> PythonModule:
     try:
         module = ast.parse(source, filename=file)
         body = without_docstring(module.body)
         imported, linked_aliases = set(), set()
+        external, type_imports = {}, {}
         while body and isinstance(body[0], (ast.Import, ast.ImportFrom)):
             declaration, *body = body
-            if (name := pure_import(declaration)) is None:
-                linked_aliases.add(verify_linked_import(declaration, linked or {}))
-            else:
+            if name := pure_import(declaration):
                 imported.add(name)
+            elif types := resolve_type_import(declaration, linked or {}, linked_types or {}):
+                for kind, (alias, record) in types.items():
+                    if kind in external or kind.name in RESERVED:
+                        raise VerificationError(
+                            f"Duplicate or reserved imported type {kind.name!r}."
+                        )
+                    external[kind] = record
+                    type_imports[kind.name] = alias
+            else:
+                linked_aliases.add(verify_linked_import(declaration, linked or {}))
             module.body.remove(declaration)
-        functions, records = module_definitions(body, imported)
+        functions, records = module_definitions(body, imported, external)
         if linked_aliases.intersection({*functions, *(kind.name for kind in records)}):
             raise VerificationError(
                 "A verified definition shadows a linked module alias.", stage="capabilities"
@@ -141,7 +154,29 @@ def parse_python(
         code = compile(module, file, "exec", dont_inherit=True)
     except SyntaxError as error:
         raise VerificationError(error.msg, line=error.lineno) from error
-    return PythonModule(functions, records, code, frozenset(linked_aliases))
+    return PythonModule(functions, records, code, frozenset(linked_aliases), type_imports)
+
+
+def resolve_type_import(node, linked, linked_types):
+    if not isinstance(node, ast.ImportFrom) or node.module is None:
+        return {}
+    module = "." * node.level + node.module
+    result = {}
+    for member in node.names:
+        kind = NamedType(member.name)
+        matches = [
+            (alias, linked_types[alias][kind])
+            for alias, sources in linked.items()
+            if module in sources and kind in linked_types.get(alias, {})
+        ]
+        if member.asname is not None or len(matches) != 1 or kind in result:
+            raise VerificationError(
+                f"Import {member.name!r} must name one declared VerifiedMark type.",
+                stage="capabilities",
+                line=node.lineno,
+            )
+        result[kind] = matches[0]
+    return result
 
 
 def verify_linked_import(node: ast.stmt, linked: dict[str, set[str]]) -> str:

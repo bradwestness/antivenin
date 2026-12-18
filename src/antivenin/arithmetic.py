@@ -1,6 +1,7 @@
 """Lower integer operations while preserving Python evaluation and Core limits."""
 
 from .floating import ARITHMETIC as FLOAT_OPERATIONS
+from .floating import python_remainder
 from .integer_smt import operation as unbounded_bitwise
 from .logic import Term, binary, is_none, present, require
 from .safety import Requirement, fits, under
@@ -75,7 +76,9 @@ def negative(term: Term, mode: str, line: int, *, contract: bool = False) -> Ter
 def operate(
     operator: str, left: Term, right: Term, mode: str, line: int, *, contract: bool = False
 ) -> Term:
-    if (left.sort is float or right.sort is float) and operator in FLOAT_OPERATIONS:
+    if (left.sort is float or right.sort is float) and (
+        operator in FLOAT_OPERATIONS or operator == "%"
+    ):
         return float_operation(operator, left, right, line)
     if operator == "true_divide":
         return true_divide(left, right, line)
@@ -87,11 +90,16 @@ def operate(
 def float_operation(operator: str, left: Term, right: Term, line: int) -> Term:
     left, right = as_float(left, line), as_float(right, line)
     checks = left.checks + right.checks
-    if operator in {"/", "true_divide"}:
+    if operator in {"/", "true_divide", "%"}:
         checks += (
             Requirement(f"(not (fp.isZero {right.smt}))", "Floating-point division by zero.", line),
         )
-    return Term(float, f"({FLOAT_OPERATIONS[operator]} RNE {left.smt} {right.smt})", checks)
+    result = (
+        python_remainder(left.smt, right.smt)
+        if operator == "%"
+        else f"({FLOAT_OPERATIONS[operator]} RNE {left.smt} {right.smt})"
+    )
+    return Term(float, result, checks)
 
 
 def as_float(value: Term, line: int) -> Term:

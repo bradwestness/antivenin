@@ -1,5 +1,6 @@
 """Adapt Python headings to the upstream Core parser, retaining call semantics."""
 
+import re
 from dataclasses import dataclass, field
 from inspect import Parameter, Signature
 from types import NoneType
@@ -15,8 +16,10 @@ from verifiedmark.syntax import (
 
 from .arithmetic import accepts_value
 from .errors import VerificationError
-from .fuzz_generators import fuzz_heading
+from .fuzz_generators import fuzz_heading, validate_simulation_heading
 from .signature import core_heading, heading_signature, ports_for
+
+MODULE_ID = re.compile(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*")
 
 
 @dataclass(frozen=True)
@@ -29,6 +32,7 @@ class FunctionSpec:
     fuzz_lines: list[int]
     simulate_lines: list[int]
     overflow: str = "unbounded"
+    fenced_cases: dict[int, set[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -67,6 +71,7 @@ class MarkdownAdapter:
     tables: dict[int, list[int]] = field(default_factory=dict)
     scenarios: dict[int, list[list[int]]] = field(default_factory=dict)
     cases: dict[int, list[int]] = field(default_factory=dict)
+    fenced_cases: dict[int, set[str]] = field(default_factory=dict)
     fuzz: dict[int, list[int]] = field(default_factory=dict)
     generators: dict[int, dict[str, str]] = field(default_factory=dict)
     simulate: dict[int, list[int]] = field(default_factory=dict)
@@ -84,6 +89,7 @@ class MarkdownAdapter:
     state_machine_fenced: bool = False
     state_directives: set[str] = field(default_factory=set)
     expectation_directives: set[str] = field(default_factory=set)
+    topology_fence: bool = False
 
     def process(self, raw: str, line: int) -> str:
         content = raw.strip()
@@ -95,7 +101,7 @@ class MarkdownAdapter:
                 self.sequence.diagram.append(raw)
             return raw
         if opening := detect_fence_open(content):
-            self.open_sequence_fence(opening[2], line)
+            self.open_diagram_fence(opening[2], line)
             if self.state_machine_active and opening[2].lower().split() == ["mermaid"]:
                 self.state_machine_fenced = True
             self.fence = opening[:2]
@@ -118,6 +124,9 @@ class MarkdownAdapter:
             if not separator or key != "overflow":
                 raise VerificationError("Unknown limit directive.", stage="parse", line=line)
             self.explicit_overflow = True
+        elif self.section == "permissions":
+            if not separator or key not in {"only", "allow", "deny"} or not value.strip():
+                raise VerificationError("Malformed permission directive.", stage="parse", line=line)
         elif self.section == "expect failure":
             if (
                 not value.strip()
@@ -142,7 +151,15 @@ class MarkdownAdapter:
         self.state_directive(content[2:].strip(), line)
         return raw
 
+    @staticmethod
+    def validate_module_title(title: str, line: int) -> None:
+        parts = title.split()
+        if not 1 <= len(parts) <= 2 or MODULE_ID.fullmatch(parts[0]) is None:
+            raise VerificationError("Invalid specification module path.", stage="parse", line=line)
+
     def begin_section(self, heading: str, line: int) -> None:
+        if heading.startswith("# "):
+            self.validate_module_title(heading[2:], line)
         self.function_line = None
         self.scenario = None
         self.case_keys = None
@@ -186,9 +203,16 @@ class MarkdownAdapter:
         self.sequence = SequenceSource(label or "Sequence", line)
         self.sequences.append(self.sequence)
 
-    def open_sequence_fence(self, info: str, line: int) -> None:
+    def open_diagram_fence(self, info: str, line: int) -> None:
+        mermaid = info.lower().split() == ["mermaid"]
+        if self.section == "topology":
+            if self.topology_fence or not mermaid:
+                raise VerificationError(
+                    "Expected one Mermaid topology fence.", stage="parse", line=line
+                )
+            self.topology_fence = True
         if self.sequence is not None:
-            if self.sequence.seen_fence or info.lower().split() != ["mermaid"]:
+            if self.sequence.seen_fence or not mermaid:
                 raise VerificationError(
                     "Expected one Mermaid sequence fence.", stage="parse", line=line
                 )
@@ -273,6 +297,7 @@ class MarkdownAdapter:
             heading.startswith(("#### Simulate ", "#### Simulate("))
             and self.function_line is not None
         ):
+            validate_simulation_heading(heading[5:], line)
             self.simulate_active = True
             self.simulate.setdefault(self.function_line, []).append(line)
             return
@@ -315,12 +340,15 @@ class MarkdownAdapter:
         self.state_directives.add(key)
 
     def case_bullet(self, content: str, line: int) -> None:
-        key, separator, _ = content.partition(":")
+        key, separator, payload = content.partition(":")
         key = unwrap_backticks(key) or key.strip()
         assert self.case_keys is not None
         if not separator or not key or key in self.case_keys:
             raise VerificationError("Expected a unique Case binding.", stage="parse", line=line)
         self.case_keys.add(key)
+        if not payload.strip():
+            case_line = self.cases[self.function_line][-1]
+            self.fenced_cases.setdefault(case_line, set()).add(key)
 
     def scenario_bullet(self, body: str, line: int) -> None:
         action, _, expression = body.partition(" ")
@@ -379,13 +407,6 @@ def functions_in(doc: SpecDocument, adapter: MarkdownAdapter) -> list[FunctionSp
         raise VerificationError(
             "Expected a nonempty ## Behavior, ## Interface, or ## Tests section.", stage="parse"
         )
-    capabilities = declared_capabilities(doc)
-    if doc.expect_failure and doc.document_kind != "tests":
-        raise VerificationError("Put Expect Failure in a dedicated test spec.", stage="parse")
-    if capabilities and doc.document_kind == "tests":
-        raise VerificationError(
-            "Native test suites in the draft profile must be pure.", stage="capabilities"
-        )
     if doc.limits.directives:
         raise VerificationError("Unknown Python limit directive.", stage="parse")
     seen = set()
@@ -408,6 +429,11 @@ def functions_in(doc: SpecDocument, adapter: MarkdownAdapter) -> list[FunctionSp
             adapter.fuzz.get(fn.line, []),
             adapter.simulate.get(fn.line, []),
             doc.limits.overflow,
+            {
+                line: adapter.fenced_cases[line]
+                for line in adapter.cases.get(fn.line, [])
+                if line in adapter.fenced_cases
+            },
         )
         restore_generators(spec, adapter.generators)
         validate_defaults(spec)
@@ -415,8 +441,6 @@ def functions_in(doc: SpecDocument, adapter: MarkdownAdapter) -> list[FunctionSp
             verify_native_test(spec)
         elif doc.document_kind == "interface":
             verify_interface(spec)
-        else:
-            verify_function_profile(spec, capabilities)
         result.append(spec)
     return result
 
@@ -440,14 +464,7 @@ def validate_defaults(spec: FunctionSpec) -> None:
 
 def verify_interface(spec: FunctionSpec) -> None:
     fn = spec.function
-    if (
-        ports_for(spec.signature)
-        or fn.examples
-        or fn.cases
-        or fn.scenarios
-        or fn.fuzz
-        or fn.simulate
-    ):
+    if fn.examples or fn.cases or fn.scenarios or fn.fuzz or fn.simulate:
         raise VerificationError(
             "Interface functions have signatures and contracts only.", stage="parse", line=fn.line
         )
@@ -475,8 +492,4 @@ def verify_function_profile(spec: FunctionSpec, capabilities: set[str]) -> None:
             f"Undeclared capabilities {sorted(effects - capabilities)}.",
             stage="capabilities",
             line=fn.line,
-        )
-    if effects and fn.fuzz:
-        raise VerificationError(
-            "Use a seeded simulation for effectful functions.", stage="parse", line=fn.line
         )

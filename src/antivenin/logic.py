@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from types import NoneType
 
 from .errors import VerificationError
-from .floating import COMPARE, FP64, smt_float
+from .floating import COMPARE, FP64, mixed_compare, smt_float
 from .safety import Requirement, fits, under
 from .sequences import ALPHABET, UNARY, UNIT_LENGTH, decode, predicate_smt, smt_literal
 from .value_types import (
@@ -170,8 +170,8 @@ def equal(left: Term, right: Term, line: int | None) -> Term:
         return replace(check, checks=check.checks + right.checks)
     if left.sort in INTEGERS and right.sort in INTEGERS:
         return scalar_equality(left, right)
-    if left.sort is float and right.sort is float:
-        return Term(bool, f"(fp.eq {left.smt} {right.smt})", left.checks + right.checks)
+    if (same := numeric_comparison("=", left, right)) is not None:
+        return same
     if float | None in {left.sort, right.sort}:
         return optional_float_equal(left, right, line)
     if isinstance(left.sort, (NamedType, OptionalType)) or isinstance(
@@ -205,6 +205,18 @@ def optional_float_equal(left: Term, right: Term, line: int | None) -> Term:
     return Term(bool, smt, left.checks + right.checks)
 
 
+def numeric_comparison(operator: str, left: Term, right: Term) -> Term | None:
+    if float not in {left.sort, right.sort}:
+        return None
+    if left.sort is float and right.sort is float:
+        smt = f"({COMPARE[operator]} {left.smt} {right.smt})"
+    elif left.sort in INTEGERS or right.sort in INTEGERS:
+        smt = mixed_compare(operator, left.smt, right.smt, float_left=left.sort is float)
+    else:
+        return None
+    return Term(bool, smt, left.checks + right.checks)
+
+
 def binary(operator: str, left: Term, right: Term, line: int | None = None) -> Term:
     if operator in {"==", "!="}:
         same = equal(left, right, line)
@@ -212,10 +224,11 @@ def binary(operator: str, left: Term, right: Term, line: int | None = None) -> T
     if operator == "+" and left.sort in ALPHABET:
         require(right, left.sort, line)
         return Term(left.sort, f"(str.++ {left.smt} {right.smt})", left.checks + right.checks)
-    if operator in COMPARE and left.sort is float and right.sort is float:
-        return Term(
-            bool, f"({COMPARE[operator]} {left.smt} {right.smt})", left.checks + right.checks
-        )
+    if (
+        operator in COMPARE
+        and (comparison := numeric_comparison(operator, left, right)) is not None
+    ):
+        return comparison
     arithmetic = operator in {"+", "-", "*"}
     logical = operator in {"and", "or", "=>"}
     operands = bool if logical else int

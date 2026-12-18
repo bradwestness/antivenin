@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from types import NoneType
 
+from .arithmetic import at_boundary
 from .errors import VerificationError
 from .integer_smt import UNBOUNDED_BIT_OPERATIONS
 from .logic import DATATYPES, Term, byte_literal, conjunction, literal, require, smt_sort
@@ -63,14 +64,12 @@ def bind_arguments(spec, args: list[Term], line: int, allow_ports: bool) -> list
             f"Invalid property call: {error}", stage="parse", line=line
         ) from error
     terms = []
-    for name in supplied.arguments.keys() - ports.keys():
-        term = supplied.arguments[name]
+    for name, term in supplied.arguments.items():
+        if name in ports:
+            continue
         kind = spec.signature.parameters[name].annotation
-        typed = byte_literal(term, kind, line)
-        require(typed, kind, line)
-        terms.append((name, typed))
-    converted = dict(terms)
-    return [converted[name] for name in supplied.arguments if name in converted]
+        terms.append(at_boundary(byte_literal(term, kind, line), kind, spec.overflow, line))
+    return terms
 
 
 @dataclass

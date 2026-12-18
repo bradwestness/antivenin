@@ -1,10 +1,9 @@
 # VerifiedMark 0.2.0 conformance
 
-Antivenin's draft Python profile is a **partial implementation** of
-`verifiedmark-core/0.2`. Reports use `verifiedmark-report/0.2` and carry
-`extensions.core_conformance = "partial"`. Core requires all mandatory rules in
-Sections 2–12 for a full conformance claim. Coverage and mutation are optional.
-[VerifiedMark Core 0.2.0](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md)
+Antivenin implements the mandatory VerifiedMark Core 0.2.0 rules for the draft
+`verifiedmark-python/0.1` profile. Its CLI emits `verifiedmark-report/0.2` with
+`extensions.core_conformance = "complete"`. Coverage and mutation testing are
+optional Core features. [VerifiedMark Core 0.2.0](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md)
 
 ## Checks
 
@@ -17,21 +16,28 @@ uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.2.0 --python
 uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.2.0 --require-full
 ```
 
-The first command checks 33 Core document fixtures and 11 report fixtures in the
-frozen release. The second also checks the Python fixture manifest when available,
-including negative witnesses and deterministic scenarios. The release gate
-`--require-full` exits unsuccessfully while mandatory verifier features remain
-open, even if every available fixture has the expected result.
+The audit checks the frozen Core document and report fixtures and runs the local
+Python conformance corpus. The second command also checks the verdict vectors
+from the draft profile. CI runs the audit with `--require-full` on both supported
+Python matrix versions.
 
-## Required surface
+## Executable coverage
 
-| Core sections | Current executable checks | Remaining work |
-| --- | --- | --- |
-| §2–4, document structure and permissions | Source pairing, Core parser, monotonic `_package.py.v.md` permissions, source confinement, and explicit clock, database, and RNG ports | Wider host capability and manifest limit support |
-| §5–7, contract and proof semantics | Unbounded, checked, and bit-vector integer contracts, signed 32- and 64-bit boundaries, binary64 operations, Booleans, strings, bytes, integer and Boolean optionals, frozen-record invariants, and private helper safety | Enum and wrapped record semantics, remaining host operations and built-ins, resource budgets, and verified calls across module boundaries |
-| §8, executable acceptance tests | Example tables, scalar Case blocks, typed text and byte file fixtures, bounded integer and Boolean fuzzing, deterministic clock and integer-key database scenarios, and seeded simulation with replay | Remaining standard generators and property syntax, further scenario hosts and assertions, and fault injection |
-| §9–10, diagrams and composition | Closed-world state machines, module and function sequences, standalone interfaces, and SMT refinement of sibling pure modules | Topology, cross-module linking, bindings, and attested federation |
-| §11–12, tests and diagnostics | Pure native Boolean and unit tests, expected failures in test specs, witness-bearing reports and schema checks | Full pipeline ordering, expectation and standalone native-test semantics, and cross-profile attestation |
+| Core sections | What the Python corpus exercises |
+| --- | --- |
+| §2–4, structure and permissions | Release-pinned parser and report schema, Python source pairing, monotonic directory ceilings, and explicitly typed capability ports |
+| §5–7, types and proof | Checked, unbounded, and bit-vector arithmetic, binary64 operations, string and byte predicates, bounded quantifiers, checked indexing, and invariants on frozen records and wrapped values |
+| §8, executable acceptance tests | Typed table, Case, and file fixtures, all four standard fuzz generators, virtual database, filesystem, HTTP, clock, RNG and stdout, plus seeded simulation and replay |
+| §9, diagrams | Exhaustive Mermaid state machines, sequence calls and assertions, and closed-world capability-labelled dependency topology |
+| §10, composition | Module and named-type interface refinement, module and class bindings, transitive local imports, shared record invariants, capability forwarding, and digest-checked Rust, .NET and WASM spec imports |
+| §11–12, tests and reports | Native Boolean and unit suites, expected-failure fixtures, typed counterexamples and replay witnesses |
 
-Use the fixture verdicts to establish a specific capability. A successful run
-against the structural corpus exercises parsing and report validation only.
+The frozen report and Markdown fixtures establish parser and schema parity.
+Executable fixtures exercise actual Python functions and checker behavior. The
+foreign import corpus includes an attestation produced by Plimsoll. The draft
+Python profile supports importing foreign specs with attestations. Executing an
+imported foreign function requires a profile ABI for that function.
+
+Verified source uses the typed Python subset described in the draft profile.
+Unsupported Python constructs fail closed. The profile defines ordinary Python
+imports for verified local calls.

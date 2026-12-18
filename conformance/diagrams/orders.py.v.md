@@ -7,7 +7,7 @@ Closed-world order fulfillment state machine and multi-step verification sequenc
 
 ## Behavior
 
-### `step_order(state: OrderState, event: OrderEvent) -> TransitionResult`
+### `step_order(*, state: OrderState, event: OrderEvent) -> TransitionResult`
 
 Applies an order lifecycle event, rejecting any transition out of a terminal state.
 
@@ -31,7 +31,7 @@ stateDiagram-v2
     Cancelled --> [*]
 ```
 
-### `is_terminal(state: OrderState) -> bool`
+### `is_terminal(*, state: OrderState) -> bool`
 
 Returns `true` for terminal states (`Shipped`, `Cancelled`).
 
@@ -40,8 +40,8 @@ Returns `true` for terminal states (`Shipped`, `Cancelled`).
 sequenceDiagram
     participant Client
     participant Orders
-    Client->>Orders: step_order(Pending, Authorize)
+    Client->>Orders: step_order(state=Pending, event=Authorize)
     Orders-->>Client: Applied(Authorized)
-    Client->>Orders: is_terminal(Authorized)
+    Client->>Orders: is_terminal(state=Authorized)
     Orders-->>Client: false
 ```

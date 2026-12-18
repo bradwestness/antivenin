@@ -14,26 +14,29 @@ MANIFEST = "_package.py.v.md"
 
 
 def ancestor_directories(path: Path) -> list[Path]:
-    directories = list(Path(abspath(path)).parents)
-    for index, directory in enumerate(directories):
-        if (directory / "pyproject.toml").is_file() or (directory / ".git").exists():
-            return list(reversed(directories[: index + 1]))
-    return list(reversed(directories))
+    path = Path(abspath(path))
+    root = workspace_root(path)
+    return [directory for directory in reversed(path.parents) if directory.is_relative_to(root)]
 
 
 def workspace_root(path: Path) -> Path:
+    for directory in path.parents:
+        if (directory / ".git").exists():
+            return directory
     return next(
-        (
-            directory
-            for directory in path.parents
-            if (directory / ".git").exists() or (directory / "pyproject.toml").is_file()
-        ),
+        (directory for directory in path.parents if (directory / "pyproject.toml").is_file()),
         path.parent,
     )
 
 
 def parse_manifest(path: Path) -> tuple[SpecDocument, MarkdownAdapter]:
-    if path.resolve().parent != path.parent.resolve():
+    try:
+        resolved = path.resolve(strict=True)
+    except (OSError, RuntimeError) as error:
+        raise VerificationError(
+            "Missing or unsafe directory manifest.", stage="dependencies"
+        ) from error
+    if resolved.parent != path.parent.resolve():
         raise VerificationError(
             "Directory manifest resolves outside its directory.", stage="dependencies"
         )
@@ -101,7 +104,7 @@ def effective_document(path: Path, doc: SpecDocument, markdown: MarkdownAdapter)
     bindings = {}
     for directory in ancestor_directories(path):
         manifest = directory / MANIFEST
-        if manifest.exists() and manifest != Path(abspath(path)):
+        if (manifest.exists() or manifest.is_symlink()) and manifest != Path(abspath(path)):
             inherited, manifest_markdown = parse_manifest(manifest)
             ceiling = apply_permissions(ceiling, inherited.permissions)
             overflow = compose_overflow(overflow, inherited, manifest_markdown)
@@ -111,6 +114,7 @@ def effective_document(path: Path, doc: SpecDocument, markdown: MarkdownAdapter)
     bindings.update({binding.interface: binding for binding in doc.bindings})
     return replace(
         doc,
+        name=doc.name.split(maxsplit=1)[0],
         limits=limits,
         permissions=SpecPermissions("only", sorted(allowed) or ["pure"]),
         bindings=list(bindings.values()),

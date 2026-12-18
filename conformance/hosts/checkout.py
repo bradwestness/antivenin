@@ -27,3 +27,12 @@ def pay(
     db_put(key, b"paid")
     write_stdout(b"paid")
     return b"paid"
+
+
+def roll(minimum: int, *, rand_int: Callable[[int, int], int]) -> int:
+    return _draw(minimum, rand_int=rand_int)
+
+
+def _draw(minimum: int, *, rand_int: Callable[[int, int], int]) -> int:
+    lower = minimum if minimum <= 10 else 10
+    return rand_int(lower, 10)

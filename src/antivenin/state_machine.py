@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from inspect import Parameter, signature
 from itertools import product
 
 from verifiedmark import Diagnostic, SpecStateMachine
@@ -161,6 +162,17 @@ def transition_shapes(spec: FunctionSpec, block: SpecStateMachine, records: Reco
     return states, events, accepted, rejected, destinations[0]
 
 
+def invoke_transition(function, *values):
+    parameters = signature(function).parameters.values()
+    args, kwargs = [], {}
+    for parameter, value in zip(parameters, values, strict=True):
+        if parameter.kind is Parameter.KEYWORD_ONLY:
+            kwargs[parameter.name] = value
+        else:
+            args.append(value)
+    return function(*args, **kwargs)
+
+
 def run_machine(machine: StateMachine, namespace: dict, spec: str) -> Diagnostic | None:
     states = namespace[machine.states.kind.name]
     events = namespace[machine.events.kind.name]
@@ -168,7 +180,7 @@ def run_machine(machine: StateMachine, namespace: dict, spec: str) -> Diagnostic
     for origin, event in product(machine.states.members, machine.events.members):
         destination = diagram.transitions.get((origin, event))
         try:
-            value = namespace[machine.function](states[origin], events[event])
+            value = invoke_transition(namespace[machine.function], states[origin], events[event])
         except (ArithmeticError, TypeError, ValueError) as error:
             return failure(
                 machine, spec, f"Transition raised {type(error).__name__}.", origin, event
@@ -184,7 +196,7 @@ def run_machine(machine: StateMachine, namespace: dict, spec: str) -> Diagnostic
         for origin in machine.states.members:
             expected = origin in diagram.terminals
             try:
-                actual = namespace[machine.terminal_check](states[origin])
+                actual = invoke_transition(namespace[machine.terminal_check], states[origin])
             except (ArithmeticError, TypeError, ValueError) as error:
                 return failure(
                     machine, spec, f"Terminal check raised {type(error).__name__}.", origin

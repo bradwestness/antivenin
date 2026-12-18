@@ -56,13 +56,14 @@ contracts and run the examples as a combined check.
 
 ## Draft Python profile
 
-Antivenin implements an initial subset of [VerifiedMark Core 0.2](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md)
+Antivenin implements [VerifiedMark Core 0.2.0](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md)
 under the draft ID `verifiedmark-python/0.1`. It emits `verifiedmark-report/0.2`
 with source locations and concrete inputs on refutation. Unsupported
 constructs are verification errors. See [Core conformance status and checks](CONFORMANCE.md).
 
 - Pair `module.py.v.md` with `module.py`. Use plain top-level Python functions
-  and underscore-prefixed private helpers. Declare pure functions with
+  and declare the exported signatures. Plain functions also serve as helpers.
+  Declare pure functions with
   `` - Only: `pure` `` under `## Permissions`.
 - Match the Python signature, including positional-only and keyword-only markers
   and literal defaults. The proof assumes exact built-in `int`, `bool`, `str`, and
@@ -81,14 +82,15 @@ constructs are verification errors. See [Core conformance status and checks](CON
 - Use one Markdown table per function with a column for each parameter and a
   `returns` column. A blank input cell omits a defaulted argument. Scalar
   `Case` blocks, named scalar constants, typed text and binary file fixtures,
-  and bounded integer and Boolean fuzz generators also work.
+  and deterministic integer, bytes, ASCII, and buffer fuzz generators work.
 - Use isolated deterministic scenarios for functions with the draft clock,
-  database, and RNG ports. Simulations sweep seeds and replay the first seed. Reports
+  database, filesystem, HTTP, RNG, and stdout ports. Simulations sweep seeds and
+  replay the first seed. Reports
   distinguish exercised scenarios from formal proofs. Standalone pure
   `## Tests` suites can assert native success and match an expected failure by
   stage and diagnostic text.
 - Use `_package.py.v.md` for inherited directory permissions. An enclosed spec
-  can narrow its parent ceiling, and a pure module can prove refinement of a
-  sibling `## Interface` spec.
+  can narrow its parent ceiling. Use `## Implements` for interface refinement,
+  `## Bindings` for defaults, and `## Imports` for checked dependencies.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for verification commands.

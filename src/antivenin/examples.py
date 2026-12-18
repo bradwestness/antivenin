@@ -6,7 +6,7 @@ from builtins import __build_class__
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
-from inspect import Parameter
+from inspect import Parameter, Signature
 from pathlib import Path
 from types import CodeType, NoneType
 from typing import Annotated
@@ -65,6 +65,20 @@ class ExampleOutcome:
     stdout: bytes
 
 
+class FencedCell(str):
+    """The literal text content of a Case fence."""
+
+    def decode(self, kind: Sort, line: int) -> str | bytes:
+        scalar = OPTIONALS.get(kind, kind)
+        if scalar is str:
+            return str(self)
+        if scalar is bytes:
+            return self.encode("utf-8")
+        raise VerificationError(
+            "A fenced Case value requires str or bytes.", stage="parse", line=line
+        )
+
+
 @dataclass(frozen=True)
 class FixtureData:
     spec_path: Path
@@ -72,6 +86,8 @@ class FixtureData:
     records: Records = field(default_factory=dict)
 
     def cell(self, text: str, kind: Sort, line: int, overflow: str = "unbounded") -> Value:
+        if isinstance(text, FencedCell):
+            return text.decode(kind, line)
         text = text.strip().removeprefix("`").removesuffix("`").strip()
         if text in self.constants and accepts(kind, self.constants[text]):
             return self.constants[text]
@@ -106,7 +122,12 @@ class FixtureData:
         if type(file) is not str or not is_safe_relative_path(file):
             raise VerificationError("Unsafe file fixture path.", stage="parse", line=line)
         directory = self.spec_path.parent.resolve()
-        path = (directory / file.replace("\\", "/")).resolve()
+        try:
+            path = (directory / file.replace("\\", "/")).resolve(strict=True)
+        except (OSError, RuntimeError) as error:
+            raise VerificationError(
+                "Missing or unsafe file fixture.", stage="parse", line=line
+            ) from error
         if not path.is_relative_to(directory) or not path.is_file():
             raise VerificationError("Missing or unsafe file fixture.", stage="parse", line=line)
         try:
@@ -163,30 +184,48 @@ def integer_cell(text: str, kind: Sort, line: int) -> int:
     return value
 
 
+def validate_table_headers(headers, signature: Signature, line: int) -> list[str]:
+    columns = [header.strip().strip("`") for header in headers]
+    required = set(signature.parameters) - ports_for(signature).keys()
+    if signature.return_annotation is not NoneType:
+        required.add("returns")
+    if len(columns) != len(set(columns)) or not required <= set(columns) <= required | {
+        "seed",
+        "stdout",
+        "returns",
+    }:
+        raise VerificationError(
+            f"Example headers must name {', '.join(sorted(required))} and optional seed or stdout.",
+            stage="parse",
+            line=line,
+        )
+    return columns
+
+
 def examples_for(spec: FunctionSpec, data: FixtureData) -> list[Example]:
     cases = [
-        make_example(spec, case.bindings, line, data)
+        make_example(
+            spec, case_cells(case.bindings, spec.fenced_cases.get(line, set()), line), line, data
+        )
         for case, line in zip(spec.function.cases, spec.case_lines, strict=True)
     ]
     table = spec.function.examples
     if table is None:
         return cases
-    columns = [header.strip().strip("`") for header in table.headers]
-    required = set(spec.signature.parameters) - ports_for(spec.signature).keys()
-    if spec.signature.return_annotation is not NoneType:
-        required.add("returns")
-    extras = {"seed", "stdout", "returns"}
-    if len(columns) != len(set(columns)) or not required <= set(columns) <= required | extras:
-        raise VerificationError(
-            f"Example headers must name {', '.join(sorted(required))} and optional seed or stdout.",
-            stage="parse",
-            line=spec.example_lines[0] - 2,
-        )
+    columns = validate_table_headers(table.headers, spec.signature, spec.example_lines[0] - 2)
     rows = [
         make_example(spec, dict(zip(columns, row, strict=True)), line, data)
         for line, row in zip(spec.example_lines, table.rows, strict=True)
     ]
     return sorted(rows + cases, key=lambda example: example.line)
+
+
+def case_cells(bindings: dict[str, str], fenced: set[str], line: int) -> dict[str, str]:
+    if missing := fenced - bindings.keys():
+        raise VerificationError(
+            f"Missing fenced Case values for {sorted(missing)}.", stage="parse", line=line
+        )
+    return {name: FencedCell(text) if name in fenced else text for name, text in bindings.items()}
 
 
 def make_example(
@@ -206,7 +245,7 @@ def make_example(
         if param.name in ports:
             continue
         raw = cells.get(param.name, "")
-        if not raw:
+        if not raw and not isinstance(raw, FencedCell):
             if param.default is Parameter.empty:
                 raise VerificationError(
                     f"Missing required input {param.name!r}.", stage="parse", line=line

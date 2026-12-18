@@ -14,3 +14,7 @@ def increment(c: Counter, delta: int) -> Counter:
 
 def copy_counter(source: Counter | None) -> Counter | None:
     return None if source is None else Counter(source.value)
+
+
+def same_count(left: Counter, right: Counter) -> bool:
+    return left == right

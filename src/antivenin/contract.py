@@ -9,7 +9,6 @@ from .floating import UNSIGNED_DECIMAL
 from .indexed import indexed
 from .logic import (
     Term,
-    binary,
     byte_literal,
     conditional,
     conjunction,
@@ -19,9 +18,19 @@ from .logic import (
     sequence_call,
     unary,
 )
-from .records import Enumeration, Record, Records, VariantUnion, compare, field_access, tag, unwrap
+from .records import (
+    IDENTIFIER,
+    Enumeration,
+    Record,
+    Records,
+    VariantUnion,
+    compare,
+    field_access,
+    tag,
+    unwrap,
+)
 from .safety import Requirement
-from .sequences import PREDICATES
+from .sequences import PREDICATES, UNARY
 from .string_literals import STRING, STRING_TOKEN, decode_string
 from .value_types import NamedType, payload_type
 
@@ -33,6 +42,7 @@ TOKEN = re.compile(
     + r"|0[xX][0-9a-fA-F]+|[0-9]+|[A-Za-z_][A-Za-z_0-9]*|<<|>>|<=|>=|==|!=|\\\||[().,{}:+*/%<>|&^-])"
 )
 ORDERING = {"<", "<=", ">", ">="}
+SYNTAX_TERM = literal(True)
 PRECEDENCE = {
     "implies": 1,
     "or": 2,
@@ -70,6 +80,7 @@ class Expression:
         allow_old: bool = False,
         call: Callable[[str, list[Term], int, bool], Term] | None = None,
         truth: Callable[[Term], bool | None] | None = None,
+        syntax_only: bool = False,
     ):
         self.names = names
         self.line = line
@@ -78,6 +89,7 @@ class Expression:
         self.allow_old = allow_old
         self.call = call
         self.truth = truth
+        self.syntax_only = syntax_only
         self.active = True
         self.tokens = self.scan(text.strip())
         self.cursor = 0
@@ -151,6 +163,8 @@ class Expression:
             self.active = active
 
     def binary(self, operator: str, left: Term, right: Term) -> Term:
+        if self.syntax_only:
+            return SYNTAX_TERM
         if operator in {"==", "!="}:
             right = byte_literal(right, left.sort, self.line)
             left = byte_literal(left, right.sort, self.line)
@@ -168,7 +182,9 @@ class Expression:
         negate = self.tokens[self.cursor] == "not"
         if negate:
             self.take()
-        variant = self.take()
+        variant = self.identifier()
+        if self.syntax_only:
+            return SYNTAX_TERM
         definition = self.records.get(term.sort)
         if variant == "None":
             condition = is_none(term)
@@ -188,7 +204,7 @@ class Expression:
         terms = []
         while True:
             right = self.branch(precedence + 1, conjunction(terms), True)
-            terms.append(binary(operator, left, right, self.line))
+            terms.append(self.binary(operator, left, right))
             if self.tokens[self.cursor] not in ORDERING:
                 return conjunction(terms)
             left = right
@@ -196,14 +212,19 @@ class Expression:
 
     def atom(self) -> Term:
         token = self.take()
-        if token == "-":
-            return negative(self.atom(), self.overflow, self.line, contract=True)
-        if token == "not":
-            return unary(token, self.atom(), self.line)
+        if token in {"-", "not"}:
+            operand = self.atom()
+            if self.syntax_only:
+                return SYNTAX_TERM
+            if token == "-":
+                return negative(operand, self.overflow, self.line, contract=True)
+            return unary(token, operand, self.line)
         term = self.primary(token)
         while self.tokens[self.cursor] == ".":
             self.take()
-            term = field_access(self.records, term, self.take(), self.line)
+            name = self.identifier()
+            if not self.syntax_only:
+                term = field_access(self.records, term, name, self.line)
         return term
 
     def primary(self, token: str) -> Term:
@@ -214,7 +235,8 @@ class Expression:
             self.expect("then")
             yes = self.branch(1, condition, True)
             self.expect("else")
-            return conditional(condition, yes, self.branch(1, condition, False), self.line)
+            no = self.branch(1, condition, False)
+            return SYNTAX_TERM if self.syntax_only else conditional(condition, yes, no, self.line)
         if token in PREDICATES | {"len"} and self.tokens[self.cursor] == "(":
             return self.sequence_builtin(token)
         if token in {"tag", "unwrap"} and self.tokens[self.cursor] == "(":
@@ -223,7 +245,7 @@ class Expression:
                 raise VerificationError(
                     f"{token} requires one argument.", stage="parse", line=self.line
                 )
-            return (tag if token == "tag" else unwrap)(self.records, args[0], self.line)
+            return self.variant_builtin(token, args[0])
         if token in {"old", "load", "load_u8", "forall"} and self.tokens[self.cursor] == "(":
             return self.indexed_builtin(token)
         if (
@@ -232,11 +254,26 @@ class Expression:
             and token not in self.names
         ):
             self.take()
-            return definition.member(self.take(), self.line)
+            return definition.member(self.identifier(), self.line)
         return self.named_value(token)
+
+    def variant_builtin(self, token: str, argument: Term) -> Term:
+        if self.syntax_only:
+            return SYNTAX_TERM
+        return (tag if token == "tag" else unwrap)(self.records, argument, self.line)
+
+    def identifier(self) -> str:
+        token = self.take()
+        if IDENTIFIER.fullmatch(token) is None:
+            raise VerificationError(
+                f"Expected an identifier, got {token!r}.", stage="parse", line=self.line
+            )
+        return token
 
     def named_value(self, token: str) -> Term:
         upcoming = self.tokens[self.cursor]
+        if self.syntax_only and upcoming in {"(", "{"} and IDENTIFIER.fullmatch(token):
+            return self.construct_record(None)
         if isinstance(record := self.records.get(NamedType(token)), Record) and upcoming in {
             "(",
             "{",
@@ -250,13 +287,18 @@ class Expression:
             return self.call(token, self.arguments(), self.line, self.active)
         return self.value(token)
 
-    def construct_record(self, record: Record) -> Term:
+    def construct_record(self, record: Record | None) -> Term:
         if self.tokens[self.cursor] == "(":
-            return record.construct(self.arguments(), {}, self.overflow, self.line)
+            arguments = self.arguments()
+            return (
+                SYNTAX_TERM
+                if record is None
+                else record.construct(arguments, {}, self.overflow, self.line)
+            )
         self.expect("{")
         fields = {}
         while self.tokens[self.cursor] != "}":
-            name = self.take()
+            name = self.identifier()
             if name in fields:
                 raise VerificationError(
                     "Duplicate record literal field.", stage="parse", line=self.line
@@ -267,7 +309,11 @@ class Expression:
                 break
             self.take()
         self.expect("}")
-        return record.construct([], fields, self.overflow, self.line)
+        return (
+            SYNTAX_TERM
+            if record is None
+            else record.construct([], fields, self.overflow, self.line)
+        )
 
     def arguments(self) -> list[Term]:
         self.expect("(")
@@ -290,6 +336,8 @@ class Expression:
         self.expect(",")
         index = self.parse_at(1)
         self.expect(")")
+        if self.syntax_only:
+            return SYNTAX_TERM
         if token == "load_u8":
             require(target, bytes, self.line)
         return indexed(target, index, self.line)
@@ -316,17 +364,21 @@ class Expression:
             )
         symbol = f"index{self.cursor}"
         self.expect(",")
-        lower = require(self.parse_at(1), int, self.line)
+        lower = self.parse_at(1)
         self.expect(",")
-        upper = require(self.parse_at(1), int, self.line)
+        upper = self.parse_at(1)
         self.expect(",")
         original = self.names
         self.names = {**self.names, name: Term(int, symbol)}
         try:
-            body = require(self.parse_at(1), bool, self.line)
+            body = self.parse_at(1)
             self.expect(")")
         finally:
             self.names = original
+        if self.syntax_only:
+            return SYNTAX_TERM
+        lower, upper = (require(bound, int, self.line) for bound in (lower, upper))
+        body = require(body, bool, self.line)
         domain = f"(and (<= {lower.smt} {symbol}) (< {symbol} {upper.smt}))"
         quantify = f"(forall (({symbol} Int)) (=> {domain} "
         safety = tuple(
@@ -352,6 +404,12 @@ class Expression:
                 raise VerificationError(
                     "Contract integer literal is too large.", stage="parse", line=self.line
                 ) from error
+        if (
+            self.syntax_only
+            and IDENTIFIER.fullmatch(token)
+            and token not in PRECEDENCE.keys() | {"then", "else"}
+        ):
+            return SYNTAX_TERM
         if token not in self.names:
             raise VerificationError(
                 f"Unknown contract name {token!r}.", stage="parse", line=self.line
@@ -366,9 +424,9 @@ class Expression:
     def between(self, value: Term, precedence: int) -> Term:
         lower = self.parse_at(precedence + 1)
         self.expect("and")
-        lower_bound = binary("<=", lower, value, self.line)
+        lower_bound = self.binary("<=", lower, value)
         upper = self.branch(precedence + 1, lower_bound, True)
-        return conjunction([lower_bound, binary("<=", value, upper, self.line)])
+        return conjunction([lower_bound, self.binary("<=", value, upper)])
 
     def expect(self, token: str) -> None:
         if self.take() != token:
@@ -378,6 +436,13 @@ class Expression:
 
     def sequence_builtin(self, name: str) -> Term:
         args = self.arguments()
+        if self.syntax_only:
+            count = 1 if name in UNARY or name == "len" else 2
+            if len(args) != count:
+                raise VerificationError(
+                    f"{name} requires {count} argument(s).", stage="parse", line=self.line
+                )
+            return SYNTAX_TERM
         if len(args) == 2:
             args[1] = byte_literal(args[1], args[0].sort, self.line)
         return sequence_call(name, args, self.line)

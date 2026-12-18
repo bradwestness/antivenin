@@ -3,34 +3,28 @@
 import random
 import re
 from dataclasses import dataclass
-from inspect import Parameter
+from inspect import Signature
 
 from verifiedmark import Diagnostic
 
 from .document import FunctionSpec, SequenceSource
 from .errors import VerificationError
 from .examples import FixtureData, checked_cell
-from .record_fixtures import comma_parts
-from .records import Records, as_python, from_python
-from .signature import ports_for
-from .value_types import Port, Value, report_value
+from .invocations import CALL, Invocation, bind_invocation, invoke, parse_invocation
+from .records import Records, from_python
+from .value_types import Value, report_value
 from .virtual_host import VirtualHost
 
 PARTICIPANT = re.compile(r"(?:participant|actor)\s+[A-Za-z_][A-Za-z_0-9]*(?:\s+as\s+.+)?")
 ARROW = re.compile(r"([\w-]+?)\s*(-->>|->>)\s*([\w-]+)\s*:\s*(.+)")
-CALL = re.compile(r"([A-Za-z_][A-Za-z_0-9]*)\((.*)\)")
-KEYWORD = re.compile(r"([A-Za-z_][A-Za-z_0-9]*)\s*=\s*(.*)")
 NOTE = re.compile(r"Note\s+(?:over|left of|right of)\s+[^:]+:\s*stdout\s+(.+)")
 
 
 @dataclass(frozen=True)
 class Call:
-    function: str
+    invocation: Invocation
     origin: str
     receiver: str
-    args: list[Value]
-    kwargs: dict[str, Value]
-    ports: dict[str, Port]
 
 
 @dataclass(frozen=True)
@@ -53,47 +47,6 @@ class Sequence:
     steps: list[Call | Return | Stdout]
 
 
-def call_parts(text: str) -> tuple[list[str], dict[str, str]]:
-    args, kwargs = [], {}
-    for part in comma_parts(text):
-        if keyword := KEYWORD.fullmatch(part):
-            name, value = keyword.groups()
-            if name in kwargs or not value:
-                raise ValueError(f"Repeated or empty sequence keyword {name!r}.")
-            kwargs[name] = value
-        elif kwargs:
-            raise ValueError("Sequence positional arguments precede keyword arguments.")
-        else:
-            args.append(part)
-    return args, kwargs
-
-
-def parse_call(
-    spec: FunctionSpec, args_text: str, paths: tuple[str, str], data: FixtureData, line: int
-) -> Call:
-    args, kwargs = call_parts(args_text)
-    ports = ports_for(spec.signature)
-    if kwargs.keys() & ports.keys():
-        raise ValueError("Sequence capability ports are supplied by the runner.")
-    bound = spec.signature.bind(*args, **kwargs, **ports)
-    values = {
-        name: checked_cell(
-            data, raw, spec.signature.parameters[name].annotation, spec.overflow, line
-        )
-        for name, raw in bound.arguments.items()
-        if name not in ports
-    }
-    positional = [
-        values[name]
-        for name in list(bound.arguments)[: len(args)]
-        if spec.signature.parameters[name].kind
-        in {Parameter.POSITIONAL_ONLY, Parameter.POSITIONAL_OR_KEYWORD}
-    ]
-    return Call(
-        spec.function.name, *paths, positional, {name: values[name] for name in kwargs}, ports
-    )
-
-
 def parse_return(text: str, spec: FunctionSpec, data: FixtureData, line: int) -> Return:
     if text in {"_", "any"}:
         return Return(None, True)
@@ -102,10 +55,7 @@ def parse_return(text: str, spec: FunctionSpec, data: FixtureData, line: int) ->
     )
 
 
-def compile_sequence(
-    source: SequenceSource, specs: list[FunctionSpec], data: FixtureData
-) -> Sequence:
-    exports = {spec.function.name: spec for spec in specs}
+def sequence_lines(source: SequenceSource) -> list[str]:
     lines = [
         text.strip()
         for text in source.diagram
@@ -115,8 +65,44 @@ def compile_sequence(
         raise VerificationError(
             "Expected a Mermaid sequenceDiagram.", stage="parse", line=source.line
         )
+    return lines[1:]
+
+
+def validate_sequence_shape(source: SequenceSource, exports: dict[str, Signature]) -> None:
+    pending = None
+    calls = 0
     try:
-        steps = sequence_steps(lines[1:], exports, data, source.line)
+        for text in sequence_lines(source):
+            if PARTICIPANT.fullmatch(text) or NOTE.fullmatch(text):
+                continue
+            arrow = ARROW.fullmatch(text)
+            if arrow is None:
+                raise ValueError(f"Unsupported Mermaid step {text!r}.")
+            origin, operator, receiver, payload = arrow.groups()
+            if operator == "->>":
+                call = CALL.fullmatch(payload)
+                if pending is not None or call is None or call[1] not in exports:
+                    raise ValueError("Expected a call to a local exported function.")
+                bind_invocation(exports[call[1]], call[2])
+                pending = receiver, origin
+                calls += 1
+            elif pending == (origin, receiver):
+                pending = None
+            else:
+                raise ValueError("Sequence return does not match its call.")
+        if pending is not None or not calls:
+            raise ValueError("A sequence needs complete call and return pairs.")
+    except (TypeError, ValueError) as error:
+        raise VerificationError(str(error), stage="parse", line=source.line) from error
+
+
+def compile_sequence(
+    source: SequenceSource, specs: list[FunctionSpec], data: FixtureData
+) -> Sequence:
+    exports = {spec.function.name: spec for spec in specs}
+    lines = sequence_lines(source)
+    try:
+        steps = sequence_steps(lines, exports, data, source.line)
     except (ValueError, TypeError) as error:
         raise VerificationError(
             f"Sequence {source.label!r}: {error}", stage="parse", line=source.line
@@ -145,25 +131,18 @@ def sequence_steps(lines, exports, data, line) -> list[Call | Return | Stdout]:
                 raise ValueError(
                     "Expected a call to a local exported function after the previous return."
                 )
-            pending = parse_call(exports[call[1]], call[2], (origin, receiver), data, line)
+            pending = Call(
+                parse_invocation(exports[call[1]], call[2], data, line), origin, receiver
+            )
             steps.append(pending)
         else:
             if pending is None or (pending.receiver, pending.origin) != (origin, receiver):
                 raise ValueError("Sequence return does not match its call.")
-            steps.append(parse_return(payload, exports[pending.function], data, line))
+            steps.append(parse_return(payload, exports[pending.invocation.function], data, line))
             pending = None
     if pending is not None or not steps:
         raise ValueError("A sequence needs complete call and return pairs.")
     return steps
-
-
-def invoke_call(call: Call, namespace: dict, host: VirtualHost):
-    ports = {name: getattr(host, port.parameter) for name, port in call.ports.items()}
-    return namespace[call.function](
-        *(as_python(arg, namespace) for arg in call.args),
-        **{name: as_python(arg, namespace) for name, arg in call.kwargs.items()},
-        **ports,
-    )
 
 
 def run_sequence(sequence: Sequence, namespace: dict, spec: str) -> Diagnostic | None:
@@ -174,7 +153,7 @@ def run_sequence(sequence: Sequence, namespace: dict, spec: str) -> Diagnostic |
             try:
                 host.stdout = b""
                 actual = from_python(
-                    invoke_call(step, namespace, host), sequence.records, namespace
+                    invoke(step.invocation, namespace, host), sequence.records, namespace
                 )
             except (ArithmeticError, TypeError, ValueError) as error:
                 return failure(sequence, spec, f"Sequence call raised {type(error).__name__}.")

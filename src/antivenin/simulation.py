@@ -1,6 +1,7 @@
 """Run Core simulation properties with isolated, replayable virtual hosts."""
 
 import random
+import struct
 from dataclasses import dataclass
 
 from verifiedmark import Diagnostic, SpecSimulate
@@ -12,7 +13,7 @@ from .errors import VerificationError
 from .logic import literal
 from .records import Records
 from .scenarios import setup_step
-from .value_types import Value, report_value
+from .value_types import RecordValue, Value, report_value
 from .virtual_host import Clock, File, Request, Response, Row, VirtualHost
 
 
@@ -40,6 +41,27 @@ class Replay:
     rows: dict[int | str, int | bytes]
     files: dict[str, bytes]
     requests: tuple[Request, ...]
+
+
+def replay_value(value: Value):
+    if type(value) is float:
+        return struct.pack(">d", value)
+    if isinstance(value, RecordValue):
+        return value.kind, tuple((name, replay_value(field)) for name, field in value.fields)
+    return value
+
+
+def same_replay(first: Replay, second: Replay) -> bool:
+    return (
+        tuple(map(replay_value, first.values)) == tuple(map(replay_value, second.values))
+        and first.properties == second.properties
+        and first.stdout == second.stdout
+        and first.effects == second.effects
+        and first.clock_ms == second.clock_ms
+        and first.rows == second.rows
+        and first.files == second.files
+        and first.requests == second.requests
+    )
 
 
 def compile_simulation(
@@ -92,7 +114,7 @@ def simulations_for(
 
 
 def execute(plan: Simulation, namespace: dict, seed: int, z3: str) -> Replay:
-    host = VirtualHost(rng=random.Random(seed))
+    host = VirtualHost(rng=random.Random(seed), clock_ms=seed)
     for step in plan.setup:
         host.apply_setup(step)
     calls = ConcreteCalls(plan.exports, plan.records, namespace, z3, host, allow_ports=True)
@@ -139,7 +161,7 @@ def run_simulation(
         seed = plan.seed_start + offset
         try:
             replay = execute(plan, namespace, seed, z3)
-            if offset == 0 and replay != execute(plan, namespace, seed, z3):
+            if offset == 0 and not same_replay(replay, execute(plan, namespace, seed, z3)):
                 return 1, failure(plan, spec, seed, "First seed replay diverged.")
         except (ArithmeticError, ValueError, TypeError) as error:
             return offset + 1, failure(plan, spec, seed, str(error))

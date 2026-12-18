@@ -6,8 +6,6 @@ from dataclasses import dataclass, field
 from inspect import Signature
 from typing import TypeVar
 
-from verifiedmark.syntax import is_safe_relative_path
-
 from .arithmetic import at_boundary, negative, operate
 from .errors import VerificationError
 from .indexed import indexed
@@ -27,10 +25,10 @@ from .logic import (
 )
 from .modular import Callee
 from .native_sequences import METHODS, lower_method
+from .ports import lower_port_call
 from .python_module import without_docstring
 from .records import Enumeration, Record, Records, VariantUnion, compare, field_access
 from .safety import Requirement, under
-from .sequences import decode, path_predicate
 from .signature import ports_for
 from .value_types import SCALARS, NamedType, OptionalType, Port, accepts, payload_type
 
@@ -177,6 +175,14 @@ class Helpers:
                 if param.name in bound.arguments
                 else literal(param.default)
             )
+            if isinstance(param.annotation, Port):
+                if actual.sort is not param.annotation:
+                    raise VerificationError(
+                        f"Call to {name!r} requires the matching {param.name!r} port.",
+                        stage="capabilities",
+                        line=line,
+                    )
+                continue
             value = self.boundary(actual.without_checks(), param.annotation, line)
             checks.extend(value.checks)
             if self.model is not None and isinstance(value.sort, (NamedType, OptionalType)):
@@ -366,7 +372,14 @@ class Body:
                 )
             right = self.expression(right_expr, names)
             comparisons.append(
-                compare(self.helpers.records, COMPARISON[type(operator)], left, right, node.lineno)
+                compare(
+                    self.helpers.records,
+                    COMPARISON[type(operator)],
+                    left,
+                    right,
+                    node.lineno,
+                    native=True,
+                )
             )
             left = right
         return conjunction(comparisons)
@@ -381,22 +394,25 @@ class Body:
                 line=node.lineno,
             )
         name = node.func.id
-        args, kwargs = call_arguments(node, lambda value: self.expression(value, names))
+        helper = name in self.helpers.functions and name not in self.locals
+        args, kwargs = call_arguments(
+            node,
+            lambda value: (
+                self.linked_argument(value, names) if helper else self.expression(value, names)
+            ),
+        )
         if name == "len" and name not in self.locals and not kwargs:
             return sequence_call(name, args, node.lineno)
         if name in self.ports:
-            term = check_port_call(
+            return lower_port_call(
                 self.ports[name],
                 args,
                 kwargs,
                 node.lineno,
                 self.helpers.overflow,
-                len(self.helpers.host_terms),
+                self.helpers.host_terms,
             )
-            if term.smt:
-                self.helpers.host_terms[term.smt] = term.without_checks()
-            return term
-        if name in self.helpers.functions and name not in self.locals:
+        if helper:
             return self.helpers.inline(name, args, kwargs, self.active, node.lineno)
         if (
             isinstance(record := self.helpers.records.get(NamedType(name)), Record)
@@ -408,6 +424,11 @@ class Body:
             stage="capabilities",
             line=node.lineno,
         )
+
+    def linked_argument(self, node: ast.expr, names: dict[str, Term]) -> Term:
+        if isinstance(node, ast.Name) and node.id in self.ports:
+            return Term(self.ports[node.id], "")
+        return self.expression(node, names)
 
     def attribute_call(self, node: ast.Call, names: dict[str, Term]) -> Term:
         attr = node.func
@@ -421,16 +442,16 @@ class Body:
                         stage="dependencies",
                         line=node.lineno,
                     )
-                args, kwargs = call_arguments(node, lambda value: self.expression(value, names))
-                return exports[attr.attr].apply(args, kwargs, node.lineno)
+                args, kwargs = call_arguments(
+                    node, lambda value: self.linked_argument(value, names)
+                )
+                export = exports[attr.attr]
+                export.in_schema(self.helpers.records, node.lineno)
+                return export.apply(args, kwargs, self.helpers.host_terms, node.lineno)
         receiver = self.expression(attr.value, names)
         if isinstance(receiver.sort, NamedType):
-            method = f"{receiver.sort.name}.{attr.attr}"
-            if method in self.helpers.functions:
-                args, kwargs = call_arguments(node, lambda value: self.expression(value, names))
-                return self.helpers.inline(
-                    method, [receiver, *args], kwargs, self.active, node.lineno
-                )
+            if member := self.member_call(node, receiver, names):
+                return member
         if attr.attr in METHODS:
             args, kwargs = call_arguments(node, lambda value: self.expression(value, names))
             return lower_method(attr.attr, receiver, args, kwargs, node.lineno)
@@ -438,41 +459,28 @@ class Body:
             "Unsupported Python method call.", stage="capabilities", line=node.lineno
         )
 
+    def member_call(self, node: ast.Call, receiver: Term, names: dict[str, Term]) -> Term | None:
+        method = f"{receiver.sort.name}.{node.func.attr}"
+        if method in self.helpers.functions:
+            args, kwargs = call_arguments(node, lambda value: self.linked_argument(value, names))
+            return self.helpers.inline(method, [receiver, *args], kwargs, self.active, node.lineno)
+        linked = [exports[method] for exports in self.helpers.imports.values() if method in exports]
+        if not linked:
+            return None
+        if len(linked) > 1:
+            raise VerificationError(
+                "The receiver method has ambiguous bindings.",
+                stage="dependencies",
+                line=node.lineno,
+            )
+        callee = linked[0]
+        callee.in_schema(self.helpers.records, node.lineno)
+        args, kwargs = call_arguments(node, lambda value: self.linked_argument(value, names))
+        return callee.apply([receiver, *args], kwargs, self.helpers.host_terms, node.lineno)
+
     def attribute(self, value: ast.expr, name: str, names: dict[str, Term], line: int) -> Term:
         if isinstance(value, ast.Name) and value.id not in self.locals:
             definition = self.helpers.records.get(NamedType(value.id))
             if isinstance(definition, Enumeration):
                 return definition.member(name, line)
         return field_access(self.helpers.records, self.expression(value, names), name, line)
-
-
-def check_port_call(
-    port: Port,
-    args: list[Term],
-    kwargs: dict[str, Term],
-    line: int,
-    overflow: str,
-    index: int,
-) -> Term:
-    if kwargs or len(args) != len(port.inputs):
-        raise VerificationError(f"Invalid call to capability port {port.parameter!r}.", line=line)
-    checks = tuple(
-        check
-        for arg, kind in zip(args, port.inputs, strict=True)
-        for check in at_boundary(arg, kind, overflow, line).checks
-    )
-    if port is Port.RNG:
-        left, right = (arg.smt for arg in args)
-        if not (left.isdecimal() and right.isdecimal() and int(left) <= int(right)):
-            checks += (
-                Requirement(f"(<= {left} {right})", "Virtual RNG bounds may be reversed.", line),
-            )
-    if port in {Port.FS_READ, Port.FS_WRITE}:
-        path = args[0].smt
-        if not (path.startswith('"') and is_safe_relative_path(decode(path, str))):
-            checks += (
-                Requirement(
-                    path_predicate(path), "Virtual filesystem path may escape its root.", line
-                ),
-            )
-    return Term(port.returns, "" if port.returns is type(None) else f"host{index}", checks)
