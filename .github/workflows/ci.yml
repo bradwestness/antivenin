@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+env:
+  VERIFIEDMARK_CORE_SHA: 3dcc2150369b735473c713cfd31edaed0d92d289
+  VERIFIEDMARK_PYTHON_SHA: 3c1086ef4ab9d98676fdeaa4f7148b413aa7d7cc
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -30,7 +34,21 @@ jobs:
           sudo apt-get install -y z3
       - name: Install Antivenin and tooling
         run: |
-          python -m pip install --group polls "verifiedmark @ git+https://github.com/bradwestness/verifiedmark@3dcc2150369b735473c713cfd31edaed0d92d289" ".[pytest]" "ruff>=0.12"
+          python -m pip install --group polls "verifiedmark @ git+https://github.com/bradwestness/verifiedmark@${VERIFIEDMARK_CORE_SHA}" ".[pytest]" "ruff>=0.12"
+      - name: Smoke-test the installed wheel
+        run: |
+          smoke="${RUNNER_TEMP}/antivenin-wheel"
+          python -m venv "$smoke/venv"
+          python -m pip wheel --no-deps --wheel-dir "$smoke/dist" .
+          wheels=( "$smoke/dist"/antivenin-*.whl )
+          "$smoke/venv/bin/python" -m pip install \
+            "verifiedmark @ git+https://github.com/bradwestness/verifiedmark@${VERIFIEDMARK_CORE_SHA}" \
+            "${wheels[0]}[pytest]"
+          cd "$smoke"
+          "$smoke/venv/bin/antivenin" doctor
+          "$smoke/venv/bin/antivenin" verify "$GITHUB_WORKSPACE/examples/refunds"
+          "$smoke/venv/bin/python" -m pytest -q -o addopts= -p antivenin.pytest_plugin \
+            "$GITHUB_WORKSPACE/examples/refunds"
       - run: python scripts/check_file_sizes.py
       - run: ruff format --check
       - run: ruff check
@@ -38,8 +56,14 @@ jobs:
       - run: python examples/django-polls/manage.py makemigrations --check --dry-run
       - run: python examples/django-polls/manage.py test polls --noinput
       - run: antivenin verify --check-pairs examples conformance --json
-      - name: Check the VerifiedMark 0.2.0 reference corpus
+      - name: Check the frozen Core corpus and pinned Python verdicts
         run: |
           git clone --depth 1 --branch v0.2.0 https://github.com/bradwestness/verifiedmark.git "${RUNNER_TEMP}/verifiedmark-core"
-          test "$(git -C "${RUNNER_TEMP}/verifiedmark-core" rev-parse HEAD)" = 3dcc2150369b735473c713cfd31edaed0d92d289
-          python scripts/check_conformance.py "${RUNNER_TEMP}/verifiedmark-core" --require-full
+          test "$(git -C "${RUNNER_TEMP}/verifiedmark-core" rev-parse HEAD)" = "$VERIFIEDMARK_CORE_SHA"
+          git init -q "${RUNNER_TEMP}/verifiedmark-python"
+          git -C "${RUNNER_TEMP}/verifiedmark-python" fetch --depth 1 \
+            https://github.com/bradwestness/verifiedmark.git "$VERIFIEDMARK_PYTHON_SHA"
+          git -C "${RUNNER_TEMP}/verifiedmark-python" checkout --detach FETCH_HEAD
+          test "$(git -C "${RUNNER_TEMP}/verifiedmark-python" rev-parse HEAD)" = "$VERIFIEDMARK_PYTHON_SHA"
+          python scripts/check_conformance.py "${RUNNER_TEMP}/verifiedmark-core" --require-full \
+            --python-vectors "${RUNNER_TEMP}/verifiedmark-python"
