@@ -197,12 +197,12 @@ def execution_order(roots: list[CheckedModule]) -> list[CheckedModule]:
     return list(ordered.values())
 
 
-def run_pipeline(checked: Scan, z3: SolverInput, counters: Counters) -> None:
+def run_pipeline(checked: Scan, z3: SolverInput, counters: Counters, *, proof: bool = True) -> None:
     if checked.diagnostics:
         return
-    active = checked.checked
+    active = checked.checked if proof else execution_order(checked.checked)
     stages = (
-        ("proofs", partial(verify_module, z3=z3)),
+        *((("proofs", partial(verify_module, z3=z3)),) if proof else ()),
         ("examples", run_examples),
         ("scenarios", run_scenarios),
         ("state_machines", run_machines),

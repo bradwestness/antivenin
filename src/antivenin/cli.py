@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import __version__
 from .editor_server import serve_editor
+from .metrics import Metrics
 from .oracle import serve
 from .review import collapsed_specs, git_root, initialize
 from .solver import DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, Solver
@@ -44,6 +45,14 @@ def _parser() -> argparse.ArgumentParser:
         )
         if command == "verify":
             target.add_argument("--z3", default=z3_default)
+            target.add_argument(
+                "--coverage", action="store_true", help="Measure checked branch coverage."
+            )
+            target.add_argument(
+                "--mutation",
+                action="store_true",
+                help="Measure deterministic mutation completeness.",
+            )
             target.add_argument(
                 "--cache-dir", type=Path, help="Reuse proofs in a trusted local cache directory."
             )
@@ -90,6 +99,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         proof=proof,
         z3=_verification_solver(args) if proof else "z3",
         required_specs=required,
+        metrics=_metrics(args) if proof else None,
     )
     _print_report(report, json_output=args.json)
     return 0 if report["passed"] else 1
@@ -105,6 +115,10 @@ def _serve(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as error:
         print(f"antivenin: {error}", file=sys.stderr)
         return 1
+
+
+def _metrics(args: argparse.Namespace) -> Metrics | None:
+    return Metrics(args.coverage, args.mutation) if args.coverage or args.mutation else None
 
 
 def _verification_solver(args: argparse.Namespace) -> Solver:
