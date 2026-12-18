@@ -22,6 +22,8 @@
   byte-valued storage, HTTP, filesystem, RNG, clock, and stdout.
 - Verify local module calls, interface bindings and topology, and require matching
   content attestations for foreign VerifiedMark specs.
+- Add a streaming binary telemetry importer with a verified frame decoder,
+  binary fixtures, and tests for deduplication and truncated batches.
 - Carry record invariants and capability ports across checked module imports.
 - Add a SQLite-backed warehouse CLI with verified stock accounting, an
   executable order lifecycle, and tests for competing reservations and rollback.

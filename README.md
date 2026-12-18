@@ -44,6 +44,8 @@ PYTHONPATH=src:../verifiedmark/src python3 -m antivenin verify examples
   Its case study includes an oversell witness and a concurrent reservation test.
 - [File fixtures](examples/files/header.py.v.md) tests a byte prefix against
   the contents of an adjacent binary file.
+- [Binary telemetry](examples/telemetry/README.md) streams a batch of sensor
+  readings through a verified frame decoder and reports duplicates and malformed data.
 - [Quote interfaces](examples/interfaces/) proves a capped quote implementation
   against its own contract and the sibling interface's contract.
 
