@@ -27,10 +27,18 @@ def can_cast_ballot(
     return opens_at <= now < closes_at and not already_voted
 ```
 
-[`voting.py`](polls/voting.py) converts Django's timezone-aware datetimes to
-integer microseconds using exact timedelta arithmetic. The caller supplies
-the time for the decision. The control over the clock makes the opening and
-closing instants easy to test individually.
+## Validate inputs before calling the policy
+
+[`voting.py`](polls/voting.py) converts timezone-aware datetimes to built-in
+integer microseconds using exact timedelta arithmetic. `voting_allowed` checks
+the built-in Boolean for `already_voted` and verifies that the opening tick
+precedes the closing tick. Those checks establish the types and `Given` clause
+that the proof assumes, including when a caller passes an unsaved model instance.
+The caller supplies the time so tests can exercise both ends of the window.
+
+The view gets its inputs from Django authentication and form validation. Native
+tests also call the adapter directly with an unordered window, an integer vote
+flag, and a naive datetime to exercise the validation independently of the view.
 
 ## What happens when two requests overlap
 

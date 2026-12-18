@@ -19,16 +19,24 @@ class VoteOutcome(Enum):
 
 
 def to_ticks(instant: datetime) -> int:
-    return (instant - EPOCH) // MICROSECOND
+    if not isinstance(instant, datetime):
+        raise TypeError("Voting timestamps must be datetime values.")
+    if instant.utcoffset() is None:
+        raise ValueError("Voting timestamps must be timezone-aware.")
+    ticks = (instant - EPOCH) // MICROSECOND
+    if type(ticks) is not int:
+        raise TypeError("Voting timestamps must convert to built-in integer ticks.")
+    return ticks
 
 
 def voting_allowed(poll: Poll, *, at: datetime, already_voted: bool = False) -> bool:
-    return can_cast_ballot(
-        to_ticks(poll.opens_at),
-        to_ticks(poll.closes_at),
-        now=to_ticks(at),
-        already_voted=already_voted,
-    )
+    if type(already_voted) is not bool:
+        raise TypeError("already_voted must be a built-in bool.")
+    opens_at = to_ticks(poll.opens_at)
+    closes_at = to_ticks(poll.closes_at)
+    if opens_at >= closes_at:
+        raise ValueError("The poll opening must precede its closing.")
+    return can_cast_ballot(opens_at, closes_at, now=to_ticks(at), already_voted=already_voted)
 
 
 def poll_status(poll: Poll, *, at: datetime) -> str:

@@ -43,7 +43,10 @@ state and event pair, including repeated shipments and attempts to ship pending
 orders. A Mermaid sequence exercises cancelling a hold and reusing the units.
 
 The [SQLite adapter](database.py) supplies the proof preconditions from validated
-quantities and database constraints. It takes the write lock before reading
+quantities and database constraints. The CLI parses a quantity as an integer,
+and the adapter checks its exact built-in type and stock bounds before invoking
+the verified functions. SQLite constraints enforce the modeled bounds on the
+records the adapter reads. It takes the write lock before reading
 the order or stock and commits both changes together. Native tests cover a
 forced failure between the stock and order updates, and two overlapping
 reservations for the last unit using separate connections.

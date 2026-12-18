@@ -27,6 +27,27 @@ class TimestampTests(SimpleTestCase):
         self.assertEqual(voting.to_ticks(OPEN.astimezone(other_zone)), voting.to_ticks(OPEN))
 
 
+class PolicyBoundaryTests(SimpleTestCase):
+    def test_unordered_window_never_reaches_the_verified_policy(self):
+        poll = Poll(opens_at=CLOSE, closes_at=OPEN)
+        with patch.object(voting, "can_cast_ballot") as policy:
+            with self.assertRaisesRegex(ValueError, "opening.*closing"):
+                voting.voting_allowed(poll, at=OPEN)
+            policy.assert_not_called()
+
+    def test_integer_vote_flag_never_reaches_the_verified_policy(self):
+        poll = Poll(opens_at=OPEN, closes_at=CLOSE)
+        with patch.object(voting, "can_cast_ballot") as policy:
+            with self.assertRaisesRegex(TypeError, "already_voted"):
+                voting.voting_allowed(poll, at=OPEN, already_voted=1)
+            policy.assert_not_called()
+
+    def test_naive_time_has_a_boundary_error(self):
+        poll = Poll(opens_at=OPEN, closes_at=CLOSE)
+        with self.assertRaisesRegex(ValueError, "timezone-aware"):
+            voting.voting_allowed(poll, at=OPEN.replace(tzinfo=None))
+
+
 class PollTests(TestCase):
     @classmethod
     def setUpTestData(cls):
