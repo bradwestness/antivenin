@@ -360,7 +360,7 @@ def attested_digests(report, path: Path, profile: str, tool: str) -> dict:
             and report.get("passed") is True
             and report.get("stage") == "ok"
             and report.get("profile") == profile
-            and extensions.get("mode") != "check"
+            and extensions.get("mode") not in ("check", "prove")
             and extensions.get("core_conformance") != "partial"
         ):
             try:

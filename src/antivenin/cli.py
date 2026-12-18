@@ -8,13 +8,15 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import __version__
+from .editor_server import serve_editor
+from .oracle import serve
 from .review import collapsed_specs, git_root, initialize
 from .solver import DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, Solver
 from .solver_check import solver_version
 from .verification import run
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="antivenin", description="VerifiedMark for Python")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -56,13 +58,27 @@ def main(argv: Sequence[str] | None = None) -> int:
                 action="store_true",
                 help="Also verify every Git-collapsed Python implementation.",
             )
+    for command, description in (
+        ("mcp", "Serve read-only VerifiedMark Oracle tools over MCP stdio."),
+        ("lsp", "Serve diagnostics and contract previews over Language Server Protocol."),
+    ):
+        endpoint = commands.add_parser(command, help=description)
+        endpoint.add_argument("--z3", default=z3_default)
+        endpoint.add_argument("--timeout-ms", type=_solver_timeout, default=DEFAULT_TIMEOUT_MS)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = _parser()
     args = parser.parse_args(argv)
+    if args.command in {"mcp", "lsp"}:
+        return _serve(args)
     if args.command == "doctor":
         return _doctor(args.z3)
     try:
         if args.command == "init":
             if not args.vscode and not args.collapse_verified:
-                init.error("select --vscode, --collapse-verified, or both")
+                parser.error("select --vscode, --collapse-verified, or both")
             initialize(git_root(), vscode=args.vscode, collapse=args.collapse_verified)
             return 0
         required = tuple(collapsed_specs(git_root())) if getattr(args, "check_pairs", False) else ()
@@ -77,6 +93,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     _print_report(report, json_output=args.json)
     return 0 if report["passed"] else 1
+
+
+def _serve(args: argparse.Namespace) -> int:
+    solver = Solver(args.z3, args.timeout_ms)
+    if args.command == "mcp":
+        serve(sys.stdin, sys.stdout, z3=solver)
+        return 0
+    try:
+        return serve_editor(sys.stdin.buffer, sys.stdout.buffer, z3=solver)
+    except (OSError, ValueError) as error:
+        print(f"antivenin: {error}", file=sys.stderr)
+        return 1
 
 
 def _verification_solver(args: argparse.Namespace) -> Solver:

@@ -18,6 +18,8 @@
   the Django and Warehouse adapters establish their contract preconditions.
 - Add an opt-in proof cache keyed by the solver binary, checked sources, spec
   and dependency snapshots, and generated SMT query.
+- Add the VerifiedMark MCP oracle and an LSP server for contract hovers and
+  inline verification diagnostics.
 - Add a Django polls app and case study with a verified voting policy,
   authenticated voting, and database-enforced ballot uniqueness.
 

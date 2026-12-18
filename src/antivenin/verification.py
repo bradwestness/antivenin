@@ -5,9 +5,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import CodeType
 
-from verifiedmark import Diagnostic, SpecDocument, SpecExpectFailure, build_report, parse_document
+from verifiedmark import Diagnostic, SpecDocument, SpecExpectFailure, parse_document
 
-from . import CORE_CONFORMANCE, PROFILE, __version__
 from .constants import constants_for
 from .dependencies import Dependencies, resolve
 from .discovery import discover, local_review_pair, missing_review_pair
@@ -30,12 +29,13 @@ from .execution import run_scenarios as run_scenarios
 from .fuzz import Fuzz, fuzz_for
 from .interaction import Sequence, compile_sequence
 from .invariants import RecordModel, record_model
-from .manifests import MANIFEST, effective_document, validate_manifest, workspace_root
+from .manifests import MANIFEST, effective_document, validate_manifest
 from .modular import Callee
 from .module_proofs import analyze_functions, compile_proofs, named_refinements, validate_exports
 from .native import NativeTest, expected_parse_failure, expects_failure
 from .preflight import validate_executable_syntax
 from .proof import Proof
+from .proof_selection import prove_selected
 from .python_module import parse_python
 from .records import Records
 from .refinement import (
@@ -44,6 +44,7 @@ from .refinement import (
     check_refinement_signatures,
     compile_interface,
 )
+from .reports import verification_report
 from .scenarios import Scenario, scenarios_for
 from .simulation import Simulation, simulations_for
 from .solver import SolverInput
@@ -451,47 +452,18 @@ def _parse_scan_spec(
 
 
 def run(
-    paths: list[Path], *, proof: bool, z3: SolverInput = "z3", required_specs: tuple[Path, ...] = ()
+    paths: list[Path],
+    *,
+    proof: bool,
+    z3: SolverInput = "z3",
+    required_specs: tuple[Path, ...] = (),
+    functions: tuple[str, ...] | None = None,
 ) -> dict:
     checked = scan(paths, verify=proof, required_specs=required_specs)
     counters = Counters()
+    if functions is not None:
+        prove_selected(checked, z3, counters, functions)
+        return verification_report(checked, counters, "prove")
     if proof:
         run_pipeline(checked, z3, counters)
-    report = build_report(
-        diagnostics=checked.diagnostics,
-        specs_checked=checked.count,
-        profile=PROFILE,
-        tool_name="antivenin",
-        tool_version=__version__,
-        examples_checked=counters.examples,
-    )
-    report["summary"]["proofs_proved"] = counters.proofs
-    report["summary"]["state_machines_verified"] = counters.state_machines
-    report["summary"]["fuzz_runs"] = counters.fuzz_runs
-    report["summary"]["simulations_run"] = counters.simulations
-    report["extensions"] = {
-        "mode": "verify" if proof else "check",
-        "profile_status": "draft",
-        "scenarios_checked": counters.scenarios,
-        "sequences_checked": counters.sequences,
-        "native_tests_checked": counters.tests,
-        "expected_failures": checked.expected_failures,
-        "core_conformance": CORE_CONFORMANCE,
-    }
-    if report["passed"]:
-        if proof:
-            report["digests"] = {
-                module.path.resolve()
-                .relative_to(workspace_root(module.path.resolve()))
-                .as_posix(): f"sha256:{module.digest}"
-                for module in checked.checked
-                if module.digest and module.expected is None
-            }
-        report["message"] = (
-            f"Proved {counters.proofs} function(s) and ran {counters.examples} example(s), "
-            f"{counters.scenarios} scenario(s), and {counters.tests} native test(s) across "
-            f"{checked.count} spec(s)."
-            if proof
-            else f"Checked {checked.count} Python spec(s)."
-        )
-    return report
+    return verification_report(checked, counters, "verify" if proof else "check")
