@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify Antivenin's overflow-limit policy in CI and run its Markdown examples
+  with pytest.
+
 ## 0.1.1
 
 - Recognize the released Python profile 0.1 and run its tagged verdict

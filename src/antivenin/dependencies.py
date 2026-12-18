@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING
 from verifiedmark import SpecDocument, parse_document, validate_report
 from verifiedmark.syntax import is_safe_relative_path
 
-from .arithmetic import narrower_overflow
 from .document import MarkdownAdapter, adapt, declared_capabilities
 from .errors import VerificationError
 from .manifests import ancestor_directories, effective_document, workspace_root
+from .overflow_policy import narrower_overflow
 from .preflight import validate_executable_syntax
 
 if TYPE_CHECKING:

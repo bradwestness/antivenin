@@ -19,10 +19,6 @@ def boundary_width(kind: Sort, mode: str) -> IntWidth | None:
     return IntWidth.I64 if kind is int and mode != "unbounded" else None
 
 
-def narrower_overflow(parent: str, child: str) -> bool:
-    return parent == "unbounded" or parent == child
-
-
 def at_boundary(term: Term, kind: Sort, mode: str, line: int) -> Term:
     value = require(term, kind, line)
     return replace(value, checks=value.checks + boundary_checks(value, mode, line))

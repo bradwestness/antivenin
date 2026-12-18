@@ -54,7 +54,7 @@ jobs:
       - run: python -m pytest -q
       - run: python examples/django-polls/manage.py makemigrations --check --dry-run
       - run: python examples/django-polls/manage.py test polls --noinput
-      - run: antivenin verify --check-pairs examples conformance --json
+      - run: antivenin verify --check-pairs src/antivenin examples conformance --json
       - name: Check the frozen Core and Python verdicts
         run: |
           git clone --depth 1 --branch v0.2.0 https://github.com/bradwestness/verifiedmark.git "${RUNNER_TEMP}/verifiedmark-core"
