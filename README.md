@@ -39,6 +39,9 @@ PYTHONPATH=src:../verifiedmark/src python3 -m antivenin verify examples
   uses an optional argument, a private helper, and a named scalar fixture.
 - [Lending](examples/lending/README.md) runs deterministic scenarios over
   ordinary injected clock and database callables, then replays a seeded simulation.
+- [Warehouse fulfillment](examples/warehouse/README.md) runs a SQLite-backed
+  CLI with verified stock accounting and an exhaustive order state machine.
+  Its case study includes an oversell witness and a concurrent reservation test.
 - [File fixtures](examples/files/header.py.v.md) tests a byte prefix against
   the contents of an adjacent binary file.
 - [Quote interfaces](examples/interfaces/) proves a capped quote implementation

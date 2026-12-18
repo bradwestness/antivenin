@@ -23,3 +23,5 @@
 - Verify local module calls, interface bindings and topology, and require matching
   content attestations for foreign VerifiedMark specs.
 - Carry record invariants and capability ports across checked module imports.
+- Add a SQLite-backed warehouse CLI with verified stock accounting, an
+  executable order lifecycle, and tests for competing reservations and rollback.
