@@ -27,7 +27,7 @@ def query(z3: SolverInput, script: str) -> str:
     try:
         process = subprocess.run(
             [solver.executable, "-in", "-smt2"],
-            input=f"(set-option :timeout {solver.timeout_ms})\n{script}",
+            input=_with_budget(script, solver.timeout_ms),
             text=True,
             capture_output=True,
             timeout=solver.timeout_ms / 1000 + 3,
@@ -56,6 +56,14 @@ def query(z3: SolverInput, script: str) -> str:
             f"Z3 failed: {detail[0] if detail else process.returncode}", stage="tool"
         )
     return output
+
+
+def _with_budget(script: str, timeout_ms: int) -> str:
+    option = f"(set-option :timeout {timeout_ms})\n"
+    first, _, remainder = script.partition("\n")
+    if first.startswith("(set-logic "):
+        return f"{first}\n{option}{remainder}"
+    return option + script
 
 
 def status(z3: SolverInput, script: str) -> str:
