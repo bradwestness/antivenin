@@ -4,7 +4,7 @@ Write contracts and examples in Markdown beside an ordinary Python module. Antiv
 checks signatures and verifies the implementation with Z3. An opt-in pytest plugin
 collects Markdown examples alongside Python tests.
 
-[Project site](https://antivenin.westness.cc/)
+[Project site](https://antivenin.westness.cc/) · [Wiki](https://github.com/bradwestness/antivenin/wiki)
 
 ## Try it
 

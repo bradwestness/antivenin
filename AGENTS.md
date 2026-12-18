@@ -14,6 +14,9 @@ contracts with Z3, and runs Markdown examples through the CLI and pytest.
   verifies the voting window. Django tests exercise request handling and the
   database constraint for one ballot per account per poll.
 - `tests/` covers the verifier, reports, counterexamples, and pytest collection.
+- `docs/` is the source for the GitHub wiki. Edit pages here and update
+  `docs/_Sidebar.md` when navigation changes. The wiki publishing workflow
+  mirrors this directory from `main`.
 - `site/` is the project landing page. The Pages workflow deploys it to
   `https://antivenin.westness.cc`.
 
