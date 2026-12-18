@@ -1,6 +1,7 @@
 # Warehouse/Stock
 
 `Stock` represents one SKU's physical units and the units held for orders.
+The stock limit applies both to receipt capacity and to persisted counts.
 
 ## Permissions
 

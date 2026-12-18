@@ -1,12 +1,15 @@
 """Recognize the allowed module initializer before compiling its snapshot."""
 
+import __future__
+
 import ast
 from dataclasses import dataclass
 from types import CodeType
 
 from .errors import VerificationError
 from .records import IDENTIFIER, Record, Records, VariantUnion, enum_definition, frozen_record
-from .value_types import SCALARS, NamedType
+from .signature import scalar_literal
+from .value_types import SCALARS, NamedType, Value
 
 ANNOTATION_IMPORTS = {"Callable": "collections.abc", "Annotated": "typing"}
 IMPORTS = {**ANNOTATION_IMPORTS, "dataclass": "dataclasses", "Enum": "enum"}
@@ -20,6 +23,7 @@ class PythonModule:
     code: CodeType
     imports: frozenset[str]
     type_imports: dict[str, str]
+    constants: dict[str, Value]
 
 
 def pure_import(node: ast.stmt) -> str | None:
@@ -37,8 +41,9 @@ def pure_import(node: ast.stmt) -> str | None:
 
 def module_definitions(
     body: list[ast.stmt], imported: set[str], external: Records
-) -> tuple[dict[str, ast.FunctionDef], Records]:
+) -> tuple[dict[str, ast.FunctionDef], Records, dict[str, Value]]:
     functions = {}
+    constants = {}
     records: Records = external.copy()
     declared = RESERVED | {kind.name for kind in records}
     for node in body:
@@ -56,22 +61,38 @@ def module_definitions(
                     line=node.lineno,
                 )
             functions[node.name] = node
+        elif isinstance(node, ast.Assign) and not variant_union(node.value):
+            constants[name] = module_literal(node.value)
         else:
             if functions:
                 raise VerificationError("Declare named types before functions.", line=node.lineno)
             definition = type_definition(node, name, imported, records)
             records[definition.kind] = definition
-    return functions, records
+    return functions, records, constants
+
+
+def variant_union(node: ast.expr) -> bool:
+    return isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr)
+
+
+def module_literal(node: ast.expr) -> Value:
+    try:
+        value = scalar_literal(node)
+        if type(value) is int:
+            str(value)
+    except ValueError as error:
+        raise VerificationError(str(error), stage="capabilities", line=node.lineno) from error
+    return value
 
 
 def declaration_name(node: ast.stmt) -> str:
     match node:
         case ast.ClassDef(name=name) | ast.FunctionDef(name=name):
             return name
-        case ast.Assign(targets=[ast.Name(id=name)], value=ast.BinOp(op=ast.BitOr())):
+        case ast.Assign(targets=[ast.Name(id=name)]):
             return name
     raise VerificationError(
-        "Verified modules allow safe imports, type declarations, and plain functions.",
+        "Verified modules allow safe imports, literal constants, type declarations, and plain functions.",
         stage="capabilities",
         line=node.lineno,
     )
@@ -119,6 +140,19 @@ def without_docstring(body: list[ast.stmt]) -> list[ast.stmt]:
     return body
 
 
+def postponed_annotations(module: ast.Module, body: list[ast.stmt]) -> tuple[list[ast.stmt], int]:
+    match body:
+        case [
+            ast.ImportFrom(
+                module="__future__", level=0, names=[ast.alias(name="annotations", asname=None)]
+            ) as directive,
+            *rest,
+        ]:
+            module.body.remove(directive)
+            return rest, __future__.annotations.compiler_flag
+    return body, 0
+
+
 def parse_python(
     source: bytes,
     file: str,
@@ -127,7 +161,7 @@ def parse_python(
 ) -> PythonModule:
     try:
         module = ast.parse(source, filename=file)
-        body = without_docstring(module.body)
+        body, flags = postponed_annotations(module, without_docstring(module.body))
         imported, linked_aliases = set(), set()
         external, type_imports = {}, {}
         while body and isinstance(body[0], (ast.Import, ast.ImportFrom)):
@@ -145,16 +179,18 @@ def parse_python(
             else:
                 linked_aliases.add(verify_linked_import(declaration, linked or {}))
             module.body.remove(declaration)
-        functions, records = module_definitions(body, imported, external)
-        if linked_aliases.intersection({*functions, *(kind.name for kind in records)}):
+        functions, records, constants = module_definitions(body, imported, external)
+        if linked_aliases.intersection({*functions, *constants, *(kind.name for kind in records)}):
             raise VerificationError(
                 "A verified definition shadows a linked module alias.", stage="capabilities"
             )
         check_annotation_imports(body, imported)
-        code = compile(module, file, "exec", dont_inherit=True)
+        code = compile(module, file, "exec", flags=flags, dont_inherit=True)
     except SyntaxError as error:
         raise VerificationError(error.msg, line=error.lineno) from error
-    return PythonModule(functions, records, code, frozenset(linked_aliases), type_imports)
+    return PythonModule(
+        functions, records, code, frozenset(linked_aliases), type_imports, constants
+    )
 
 
 def resolve_type_import(node, linked, linked_types):

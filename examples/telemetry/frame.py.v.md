@@ -9,6 +9,10 @@ Both 16-bit fields are big-endian.
 
 - Only: `pure`
 
+## Invariants
+
+- `Reading`: `0 <= sensor_id <= 255 and 0 <= sequence <= 65535 and -32768 <= milliunits <= 32767`
+
 ## Behavior
 
 ### `decode_frame(frame: bytes, /) -> Reading | None`

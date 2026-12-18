@@ -49,7 +49,8 @@ within the current batch. It reads one frame at a time and retains only seen key
 
 The [frame contract](frame.py.v.md) proves that every byte access stays in bounds,
 that the decoder accepts exactly the specified size and header, and that both
-16-bit fields decode according to the wire format. The examples exercise binary
+16-bit fields decode according to the wire format and stay within their declared
+ranges. The examples exercise binary
 file fixtures, signed boundaries, and deterministic byte fuzzing. The [native
 tests](test_telemetry.py) compare every 16-bit signed and unsigned value against
 Python's `struct` and exercise short reads, duplicate keys, recovery after an

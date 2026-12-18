@@ -6,30 +6,17 @@ Shipped items move to [CHANGELOG.md](CHANGELOG.md).
 ## Now
 
 - Stabilize and pin a released Python profile. CI pins the current draft and
-  its shared verdict vectors separately from the frozen Core corpus.
+  its shared verdict vectors separately from the frozen Core corpus. The
+  draft source binding and byte intrinsic proposals are tracked upstream.
+  [VerifiedMark #47](https://github.com/bradwestness/verifiedmark/issues/47) ·
+  [VerifiedMark #46](https://github.com/bradwestness/verifiedmark/issues/46)
 - Enable index-only Antivenin installs once VerifiedMark publishes its frozen
   Core package. [VerifiedMark #49](https://github.com/bradwestness/verifiedmark/issues/49)
 
 ## Next
 
-- Support immutable Python module constants. A minimal pair declares
-  `MAX_UNITS = 10`, returns `MAX_UNITS` from `limit() -> int`, and specifies
-  `Returns result == 10`. The expected verdict is `ok`. Antivenin currently
-  rejects the assignment at `capabilities`, so Warehouse uses a private helper.
-- Support `from __future__ import annotations` for signatures with supported
-  types. A paired `value(x: int) -> int` returning `x` should verify with or
-  without that import. [VerifiedMark #47](https://github.com/bradwestness/verifiedmark/issues/47)
-- Model bounded `int.from_bytes` calls. Start with a two-byte payload and
-  `int.from_bytes(payload, "big")`, with a contract that proves the result
-  equals `256 * load_u8(payload, 0) + load_u8(payload, 1)`.
-  [VerifiedMark #46](https://github.com/bradwestness/verifiedmark/issues/46)
 - Report the exact proof obligation when Z3 times out and allow a configurable
-  solver budget. Improve performance on numeric bounds over decoded bytes.
-  A minimal pair returns `256 * frame[0] + frame[1]` from `value(frame: bytes)`
-  with `Given len(frame) == 2` and `Returns 0 <= result <= 65535`. The expected
-  verdict is `ok`. Antivenin currently reaches the solver time limit on the range
-  obligation. The telemetry example proves the exact decoding expressions and
-  checks the 16-bit values against `struct` in a native test.
+  solver budget.
 - Exercise and document how Django views and CLI entry points validate exact
   built-in types and `Given` clauses before calling a verified core. Expand the
   [Django Polls case study](examples/django-polls/CASE_STUDY.md) to show the

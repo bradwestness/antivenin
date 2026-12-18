@@ -353,6 +353,7 @@ def frozen_record(node: ast.ClassDef, records: Records) -> Record:
                 raise VerificationError(
                     f"Duplicate record member {statement.name!r}.", line=statement.lineno
                 )
+            check_method_names(statement)
             methods[statement.name] = statement
             continue
         field = record_field(statement, records)
@@ -363,6 +364,18 @@ def frozen_record(node: ast.ClassDef, records: Records) -> Record:
             raise VerificationError(f"Duplicate record field {name!r}.", line=statement.lineno)
         fields[name] = kind
     return Record(NamedType(node.name), fields, methods)
+
+
+def check_method_names(method: ast.FunctionDef) -> None:
+    for node in ast.walk(method):
+        match node:
+            case ast.Name(id=name) | ast.arg(arg=name) | ast.Attribute(attr=name):
+                if name == "__class__" or (name.startswith("__") and not name.endswith("__")):
+                    raise VerificationError(
+                        "Implicit class and name-mangled references are unsupported in record methods.",
+                        stage="capabilities",
+                        line=node.lineno,
+                    )
 
 
 def record_field(statement: ast.stmt, records: Records) -> tuple[str, Sort] | None:
