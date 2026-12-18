@@ -14,7 +14,8 @@ implementation.
 
 ```bash
 uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.2.0
-uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.2.0 --python-vectors /path/to/verifiedmark-v0.2.1
+uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.2.0 --python-vectors /path/to/verifiedmark-v0.2.2
+python /path/to/verifiedmark-v0.2.2/scripts/check-shared-execution.py python antivenin verify --json
 uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.2.0 --require-full
 ```
 

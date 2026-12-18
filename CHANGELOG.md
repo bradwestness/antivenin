@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.2
+
+- Run the released Python profile vectors against the shared conformance
+  corpus, including the short-circuit guard regression.
 - Preserve optional-value guards across Python's short-circuit `and` and `or`
   expressions and their reachable branches.
 - Add CSV calibration, webhook delivery, and transit fare capping examples to

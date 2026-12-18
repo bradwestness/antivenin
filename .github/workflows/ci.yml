@@ -9,8 +9,8 @@ permissions:
 
 env:
   VERIFIEDMARK_CORE_SHA: 3dcc2150369b735473c713cfd31edaed0d92d289
-  VERIFIEDMARK_PYTHON_TAG: v0.2.1
-  VERIFIEDMARK_PYTHON_SHA: ef0fb66ac2f5dcb33b581234308dc67863c8e2b4
+  VERIFIEDMARK_PYTHON_TAG: v0.2.2
+  VERIFIEDMARK_PYTHON_SHA: 440f4bcf4ec22079a4be5d0c66dba755922cddc6
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -64,3 +64,4 @@ jobs:
           test "$(git -C "${RUNNER_TEMP}/verifiedmark-python" rev-parse HEAD)" = "$VERIFIEDMARK_PYTHON_SHA"
           python scripts/check_conformance.py "${RUNNER_TEMP}/verifiedmark-core" --require-full \
             --python-vectors "${RUNNER_TEMP}/verifiedmark-python"
+          python "${RUNNER_TEMP}/verifiedmark-python/scripts/check-shared-execution.py" python antivenin verify --json
