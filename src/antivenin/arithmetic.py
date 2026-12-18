@@ -1,7 +1,9 @@
 """Lower integer operations while preserving Python evaluation and Core limits."""
 
+from dataclasses import replace
+
 from .floating import ARITHMETIC as FLOAT_OPERATIONS
-from .floating import python_remainder
+from .floating import python_remainder, remainder_nan
 from .integer_smt import operation as unbounded_bitwise
 from .logic import Term, binary, is_none, present, require
 from .safety import Requirement, fits, under
@@ -23,7 +25,7 @@ def narrower_overflow(parent: str, child: str) -> bool:
 
 def at_boundary(term: Term, kind: Sort, mode: str, line: int) -> Term:
     value = require(term, kind, line)
-    return Term(kind, value.smt, value.checks + boundary_checks(value, mode, line))
+    return replace(value, checks=value.checks + boundary_checks(value, mode, line))
 
 
 def boundary_checks(term: Term, mode: str, line: int | None = None) -> tuple[Requirement, ...]:
@@ -94,12 +96,14 @@ def float_operation(operator: str, left: Term, right: Term, line: int) -> Term:
         checks += (
             Requirement(f"(not (fp.isZero {right.smt}))", "Floating-point division by zero.", line),
         )
-    result = (
-        python_remainder(left.smt, right.smt)
-        if operator == "%"
-        else f"({FLOAT_OPERATIONS[operator]} RNE {left.smt} {right.smt})"
-    )
-    return Term(float, result, checks)
+    if operator == "%":
+        return Term(
+            float,
+            python_remainder(left.smt, right.smt),
+            checks,
+            nan_condition=remainder_nan(left.smt, right.smt),
+        )
+    return Term(float, f"({FLOAT_OPERATIONS[operator]} RNE {left.smt} {right.smt})", checks)
 
 
 def as_float(value: Term, line: int) -> Term:

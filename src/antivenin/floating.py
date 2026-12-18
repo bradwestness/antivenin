@@ -46,6 +46,13 @@ def mixed_compare(operator: str, left: str, right: str, *, float_left: bool) -> 
     return f"(and (not (fp.isNaN {floating})) (ite (fp.isInfinite {floating}) {infinite} {finite}))"
 
 
+def remainder_nan(left: str, right: str) -> str:
+    # A finite dividend and nonzero, non-NaN divisor never yield NaN.
+    # With an infinite divisor the native remainder uses the dividend or
+    # the divisor, while a finite divisor can never sum opposite infinities.
+    return f"(or (fp.isNaN {left}) (fp.isNaN {right}) (fp.isInfinite {left}) (fp.isZero {right}))"
+
+
 def python_remainder(left: str, right: str) -> str:
     # Python uses fmod (quotient truncated towards zero), then adjusts a
     # nonzero remainder to the divisor's sign. IEEE fp.rem rounds the quotient

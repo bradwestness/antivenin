@@ -69,6 +69,7 @@ class Term:
     sort: Sort
     smt: str
     checks: tuple[Requirement, ...] = ()
+    nan_condition: str | None = None
 
     def without_checks(self) -> "Term":
         return replace(self, checks=())
@@ -209,7 +210,11 @@ def numeric_comparison(operator: str, left: Term, right: Term) -> Term | None:
     if float not in {left.sort, right.sort}:
         return None
     if left.sort is float and right.sort is float:
-        smt = f"({COMPARE[operator]} {left.smt} {right.smt})"
+        nan_condition = left.nan_condition or right.nan_condition
+        if operator == "=" and left.smt == right.smt and nan_condition is not None:
+            smt = f"(not {nan_condition})"
+        else:
+            smt = f"({COMPARE[operator]} {left.smt} {right.smt})"
     elif left.sort in INTEGERS or right.sort in INTEGERS:
         smt = mixed_compare(operator, left.smt, right.smt, float_left=left.sort is float)
     else:
