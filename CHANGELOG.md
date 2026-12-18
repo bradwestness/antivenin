@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a GitHub Actions workflow that builds and smoke-tests tagged releases
+  before uploading them to PyPI through Trusted Publishing.
+
 - Add the Antivenin CLI and experimental Python profile for pure typed functions.
 - Check Python signatures, prove Markdown contracts with Z3, and collect Markdown
   example rows in pytest.
