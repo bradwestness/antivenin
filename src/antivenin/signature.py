@@ -1,19 +1,22 @@
 """Python parameter kinds, annotations, and defaults shared by both inputs."""
 
 import ast
+import re
 from inspect import Parameter, Signature
 from types import NoneType
 
 from .errors import VerificationError
 from .value_types import (
-    OPTIONAL_BOOL,
-    OPTIONAL_INT,
+    BUFFER,
+    FIXED_INTS,
     SCALARS,
+    NamedType,
     Port,
     Sort,
     Value,
     accepts,
     annotation_name,
+    optional_type,
 )
 
 
@@ -21,14 +24,22 @@ def scalar_annotation(node: ast.expr | None) -> Sort:
     match node:
         case ast.Name(id=name) if name in SCALARS:
             return SCALARS[name]
+        case ast.Name(id=name) if re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name):
+            return NamedType(name)
         case ast.Constant(value=None):
             return NoneType
+        case ast.Subscript(value=ast.Name(id="list"), slice=ast.Name(id="int")):
+            return BUFFER
+        case ast.Subscript(
+            value=ast.Name(id="Annotated"),
+            slice=ast.Tuple(elts=[ast.Name(id="int"), ast.Constant(value=str(width))]),
+        ) if width in FIXED_INTS:
+            return FIXED_INTS[width]
         case ast.BinOp(left=left, op=ast.BitOr(), right=right):
             parts = {scalar_annotation(left), scalar_annotation(right)}
-            if parts == {int, NoneType}:
-                return OPTIONAL_INT
-            if parts == {bool, NoneType}:
-                return OPTIONAL_BOOL
+            if NoneType in parts and len(parts) == 2:
+                if kind := optional_type(next(iter(parts - {NoneType}))):
+                    return kind
     raise VerificationError(
         "Expected a supported primitive or optional scalar annotation.",
         line=getattr(node, "lineno", None),
@@ -60,7 +71,10 @@ def scalar_literal(node: ast.expr) -> Value:
             return None
         case ast.Constant(value=value) if type(value) in SCALARS.values():
             return value
-        case ast.UnaryOp(op=ast.USub(), operand=ast.Constant(value=value)) if type(value) is int:
+        case ast.UnaryOp(op=ast.USub(), operand=ast.Constant(value=value)) if type(value) in {
+            int,
+            float,
+        }:
             return -value
         case _:
             raise VerificationError("Expected a supported primitive literal.", line=node.lineno)
@@ -79,7 +93,7 @@ def parameter(node: ast.arg, kind: int, default: ast.expr | None = None) -> Para
     return Parameter(node.arg, kind, default=value, annotation=annotation)
 
 
-def signature_of(fn: ast.FunctionDef) -> Signature:
+def signature_of(fn: ast.FunctionDef, receiver: NamedType | None = None) -> Signature:
     args = fn.args
     if args.vararg or args.kwarg:
         raise VerificationError(
@@ -90,10 +104,23 @@ def signature_of(fn: ast.FunctionDef) -> Signature:
         *((arg, Parameter.POSITIONAL_OR_KEYWORD) for arg in args.args),
     ]
     defaults = [None] * (len(positional) - len(args.defaults)) + args.defaults
+    implicit = None
+    if receiver is not None:
+        if not positional or defaults[0] is not None:
+            raise VerificationError("An instance method needs a required receiver.", line=fn.lineno)
+        (argument, kind), *positional = positional
+        if argument.annotation is not None and scalar_annotation(argument.annotation) != receiver:
+            raise VerificationError(
+                "Receiver annotation must match the record type.", line=fn.lineno
+            )
+        implicit = Parameter(argument.arg, kind, annotation=receiver)
+        defaults = defaults[1:]
     parameters = [
         parameter(arg, kind, default)
         for (arg, kind), default in zip(positional, defaults, strict=True)
     ]
+    if implicit is not None:
+        parameters.insert(0, implicit)
     parameters.extend(
         parameter(arg, Parameter.KEYWORD_ONLY, default)
         for arg, default in zip(args.kwonlyargs, args.kw_defaults, strict=True)
@@ -131,6 +158,11 @@ def portable_annotation(annotation: ast.expr | None) -> ast.expr | None:
         return ast.copy_location(ast.Name(id="str", ctx=ast.Load()), annotation)
     if isinstance(annotation, ast.Name) and annotation.id == "unit":
         return ast.copy_location(ast.Constant(value=None), annotation)
+    if isinstance(annotation, ast.Name) and annotation.id == "f64":
+        return ast.copy_location(ast.Name(id="float", ctx=ast.Load()), annotation)
+    if isinstance(annotation, ast.Name) and annotation.id in FIXED_INTS:
+        native = ast.parse(f'Annotated[int, "{annotation.id}"]', mode="eval").body
+        return ast.copy_location(native, annotation)
     return annotation
 
 

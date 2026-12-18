@@ -28,9 +28,9 @@ open, even if every available fixture has the expected result.
 | Core sections | Current executable checks | Remaining work |
 | --- | --- | --- |
 | §2–4, document structure and permissions | Source pairing, Core parser, monotonic `_package.py.v.md` permissions, source confinement, and explicit clock, database, and RNG ports | Wider host capability and manifest limit support |
-| §5–7, contract and proof semantics | Integers, Booleans, strings, bytes, integer and Boolean optionals, scalar constants, private helper inlining with cycle rejection, authoritative contracts, and unbounded integer proof | Fixed-width integers and arithmetic modes, floating-point and structured values, other built-ins, structural invariants, resource budgets, and verified calls across module boundaries |
+| §5–7, contract and proof semantics | Unbounded, checked, and bit-vector integer contracts, signed 32- and 64-bit boundaries, binary64 operations, Booleans, strings, bytes, integer and Boolean optionals, frozen-record invariants, and private helper safety | Enum and wrapped record semantics, remaining host operations and built-ins, resource budgets, and verified calls across module boundaries |
 | §8, executable acceptance tests | Example tables, scalar Case blocks, typed text and byte file fixtures, bounded integer and Boolean fuzzing, deterministic clock and integer-key database scenarios, and seeded simulation with replay | Remaining standard generators and property syntax, further scenario hosts and assertions, and fault injection |
-| §9–10, diagrams and composition | Standalone interfaces and SMT refinement of sibling pure modules | State machines, sequences, topology, cross-module linking, bindings, and attested federation |
+| §9–10, diagrams and composition | Closed-world state machines, module and function sequences, standalone interfaces, and SMT refinement of sibling pure modules | Topology, cross-module linking, bindings, and attested federation |
 | §11–12, tests and diagnostics | Pure native Boolean and unit tests, expected failures in test specs, witness-bearing reports and schema checks | Full pipeline ordering, expectation and standalone native-test semantics, and cross-profile attestation |
 
 Use the fixture verdicts to establish a specific capability. A successful run

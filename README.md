@@ -70,9 +70,12 @@ constructs are verification errors. See [Core conformance status and checks](CON
   `bool | None`. Use an explicit
   `is None` or `is not None` check before consuming the wrapped value.
   Boundary validation remains the caller's responsibility.
-- Implement with integer arithmetic (`+`, `-`, `*`), typed comparisons and
-  Boolean expressions, local assignments, branches, and returns. The verifier
-  checks every return path using unbounded integer arithmetic.
+- Use `i32` or `i64` in Markdown and `Annotated[int, "i32"]` or
+  `Annotated[int, "i64"]` in Python for signed integer boundaries. Ordinary
+  `int` is unbounded by default and uses a signed 64-bit boundary under explicit
+  `checked` or `bv` limits. Python `float` maps to Core `f64`.
+- Pair `## Invariants` with frozen dataclasses. The verifier assumes the
+  invariant on entry and proves it for each returned record.
 - Use Core `Given`, `Returns`, and `When ... returns` clauses over supported
   expressions. A proof assumes `Given` and rejects inconsistent preconditions.
 - Use one Markdown table per function with a column for each parameter and a

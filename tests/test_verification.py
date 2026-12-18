@@ -92,12 +92,14 @@ class VerificationTests(unittest.TestCase):
 
     def test_unknown_and_unmodeled_constructs_fail_closed(self):
         variants = [
-            REFUND_SPEC.replace("## Behavior", "## Invariants\n\n## Behavior"),
+            REFUND_SPEC.replace(
+                "## Behavior", "## Invariants\n- `UnknownRecord`: `true`\n\n## Behavior"
+            ),
             REFUND_SPEC.replace("- Given `0 <=", "- Given 0 <=").replace(
                 "captured_cents`\n- Returns", "captured_cents\n- Returns"
             ),
             REFUND_SPEC.replace("result == (", "result == (len(x) == 0 or "),
-            REFUND_SPEC.replace("## Behavior", "## Limits\n- Overflow: checked\n\n## Behavior"),
+            REFUND_SPEC.replace("## Behavior", "## Limits\n- Overflow: invalid\n\n## Behavior"),
             REFUND_SPEC.replace("- Returns", "#### Scenario: unsupported\n- Returns"),
             REFUND_SPEC + "\n| amount_cents | captured_cents | refunded_cents | returns |\n",
         ]

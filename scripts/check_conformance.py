@@ -11,9 +11,9 @@ from antivenin.verification import run
 
 RELEASE = "0.2.0"
 REMAINING = (
-    "Fixed-width arithmetic, floating-point and structured values, and structural invariants",
+    "Remaining numeric operations, wrapped record values, and contract built-ins",
     "Topology, full behavioral composition, bindings, and attested federation",
-    "Remaining standard fuzz generators, state machines, and interaction sequences",
+    "Remaining standard fuzz generators and property syntax",
     "Remaining host capabilities, portable scenario assertions, and simulation fault extensions",
     "Full native test and diagnostic pipeline conformance",
 )

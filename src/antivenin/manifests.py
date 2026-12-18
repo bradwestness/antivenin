@@ -6,11 +6,11 @@ from pathlib import Path
 
 from verifiedmark import SpecDocument, SpecPermissions, parse_document
 
+from .arithmetic import narrower_overflow
 from .document import MarkdownAdapter, adapt
 from .errors import VerificationError
 
 MANIFEST = "_package.py.v.md"
-SUPPORTED = {"clock", "db", "rng"}
 
 
 def ancestor_directories(path: Path) -> list[Path]:
@@ -21,7 +21,18 @@ def ancestor_directories(path: Path) -> list[Path]:
     return list(reversed(directories))
 
 
-def parse_manifest(path: Path) -> SpecDocument:
+def workspace_root(path: Path) -> Path:
+    return next(
+        (
+            directory
+            for directory in path.parents
+            if (directory / ".git").exists() or (directory / "pyproject.toml").is_file()
+        ),
+        path.parent,
+    )
+
+
+def parse_manifest(path: Path) -> tuple[SpecDocument, MarkdownAdapter]:
     if path.resolve().parent != path.parent.resolve():
         raise VerificationError(
             "Directory manifest resolves outside its directory.", stage="dependencies"
@@ -32,22 +43,27 @@ def parse_manifest(path: Path) -> SpecDocument:
         message = result.diagnostics[0].message
         raise VerificationError(f"Directory manifest {path}: {message}", stage="parse")
     validate_manifest(path, result.spec, markdown)
-    return result.spec
+    return result.spec, markdown
 
 
 def validate_manifest(path: Path, document: SpecDocument, markdown: MarkdownAdapter) -> None:
-    if document.document_kind != "manifest" or markdown.sections - {"permissions", "limits"}:
+    if document.document_kind != "manifest" or markdown.sections - {
+        "permissions",
+        "limits",
+        "bindings",
+        "imports",
+        "topology",
+    }:
         raise VerificationError(
-            "Directory manifests declare permissions and limits.", stage="parse"
+            "Directory manifests declare permissions, limits, and dependency policies.",
+            stage="parse",
         )
     if path.with_name(path.name.removesuffix(".v.md")).exists():
         raise VerificationError(
             "A directory manifest cannot have a Python implementation.", stage="export"
         )
-    if document.limits.overflow != "unbounded" or document.limits.directives:
-        raise VerificationError(
-            "Only unbounded arithmetic is supported in directory limits.", stage="parse"
-        )
+    if document.limits.directives:
+        raise VerificationError("Unknown Python limit directive.", stage="parse")
 
 
 def apply_permissions(parent: set[str] | None, permissions: SpecPermissions) -> set[str]:
@@ -65,20 +81,37 @@ def apply_permissions(parent: set[str] | None, permissions: SpecPermissions) -> 
             f"Permissions widen the directory ceiling with {sorted(effective - parent)}.",
             stage="parse",
         )
-    if effective - SUPPORTED:
-        raise VerificationError(
-            f"Unsupported Python capabilities {sorted(effective - SUPPORTED)}.",
-            stage="capabilities",
-        )
     return effective
 
 
-def effective_document(path: Path, doc: SpecDocument) -> SpecDocument:
+def compose_overflow(parent: str, doc: SpecDocument, markdown: MarkdownAdapter) -> str:
+    if not markdown.explicit_overflow:
+        return parent
+    child = doc.limits.overflow
+    if not narrower_overflow(parent, child):
+        raise VerificationError(
+            f"Overflow mode {child!r} conflicts with the inherited {parent!r} limit.", stage="parse"
+        )
+    return child
+
+
+def effective_document(path: Path, doc: SpecDocument, markdown: MarkdownAdapter) -> SpecDocument:
     ceiling = None
+    overflow = "unbounded"
+    bindings = {}
     for directory in ancestor_directories(path):
         manifest = directory / MANIFEST
         if manifest.exists() and manifest != Path(abspath(path)):
-            inherited = parse_manifest(manifest)
+            inherited, manifest_markdown = parse_manifest(manifest)
             ceiling = apply_permissions(ceiling, inherited.permissions)
+            overflow = compose_overflow(overflow, inherited, manifest_markdown)
+            bindings.update({binding.interface: binding for binding in inherited.bindings})
     allowed = apply_permissions(ceiling, doc.permissions)
-    return replace(doc, permissions=SpecPermissions("only", sorted(allowed) or ["pure"]))
+    limits = replace(doc.limits, overflow=compose_overflow(overflow, doc, markdown))
+    bindings.update({binding.interface: binding for binding in doc.bindings})
+    return replace(
+        doc,
+        limits=limits,
+        permissions=SpecPermissions("only", sorted(allowed) or ["pure"]),
+        bindings=list(bindings.values()),
+    )
