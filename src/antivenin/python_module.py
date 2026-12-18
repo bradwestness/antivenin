@@ -3,6 +3,7 @@
 import __future__
 
 import ast
+import hashlib
 from dataclasses import dataclass
 from types import CodeType
 
@@ -24,6 +25,7 @@ class PythonModule:
     imports: frozenset[str]
     type_imports: dict[str, str]
     constants: dict[str, Value]
+    digest: str
 
 
 def pure_import(node: ast.stmt) -> str | None:
@@ -189,7 +191,13 @@ def parse_python(
     except SyntaxError as error:
         raise VerificationError(error.msg, line=error.lineno) from error
     return PythonModule(
-        functions, records, code, frozenset(linked_aliases), type_imports, constants
+        functions,
+        records,
+        code,
+        frozenset(linked_aliases),
+        type_imports,
+        constants,
+        hashlib.sha256(source).hexdigest(),
     )
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import partial
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -14,9 +15,10 @@ from .fuzz import run_fuzz
 from .interaction import run_sequence
 from .native import expects_failure, run_native
 from .proof import prove
+from .proof_cache import snapshot_digest
 from .scenarios import run_scenario
 from .simulation import run_simulation
-from .solver import SolverInput
+from .solver import Solver, SolverInput
 from .state_machine import run_machine
 from .value_types import report_inputs, report_value
 
@@ -77,6 +79,8 @@ def verify_module(module: CheckedModule, z3: SolverInput) -> tuple[int, Diagnost
         total += count
         if issue is not None:
             return total, issue
+    if isinstance(z3, Solver) and z3.cache is not None:
+        z3 = replace(z3, cache_scope=snapshot_digest(module))
     for count, (name, proof) in enumerate(module.proofs.items()):
         try:
             if diagnostic := prove(proof, z3, str(module.path), name):

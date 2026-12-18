@@ -68,6 +68,8 @@ class CheckedModule:
     children: dict[str, "CheckedModule"] = field(default_factory=dict)
     linked_modules: list["CheckedModule"] = field(default_factory=list)
     digest: str = ""
+    source_digest: str = ""
+    dependency_digests: tuple[tuple[str, str], ...] = ()
     records: Records = field(default_factory=dict)
     model: RecordModel | None = None
     type_imports: dict[str, str] = field(default_factory=dict)
@@ -313,6 +315,8 @@ def read_and_check_module(
         linked,
         records=module.records,
         model=model,
+        source_digest=module.digest,
+        dependency_digests=tuple((dep.path.as_posix(), dep.digest) for dep in graph.nodes.values()),
         type_imports=module.type_imports,
         named_exports=named_exports,
     ), []
@@ -402,6 +406,7 @@ def check_linked_module(target, graph: Dependencies) -> CheckedModule:
         raise VerificationError(
             f"Dependency {target.document.name!r}: {detail}", stage="dependencies"
         )
+    checked = replace(checked, digest=target.digest)
     graph.checked[target.path] = checked
     return checked
 

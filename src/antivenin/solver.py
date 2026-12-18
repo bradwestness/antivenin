@@ -1,9 +1,12 @@
 """Invoke Z3 with a bounded per-query budget."""
 
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
 
 from .errors import SolverIndeterminate, VerificationError
+from .proof_cache import ProofCache, executable_digest, is_proved, remember_proof
+from .solver_check import solver_version
 
 DEFAULT_TIMEOUT_MS = 5000
 MAX_TIMEOUT_MS = 2**31 - 1
@@ -13,10 +16,21 @@ MAX_TIMEOUT_MS = 2**31 - 1
 class Solver:
     executable: str
     timeout_ms: int = DEFAULT_TIMEOUT_MS
+    cache: ProofCache | None = None
+    cache_scope: str = ""
 
     def __post_init__(self) -> None:
         if type(self.timeout_ms) is not int or not 1 <= self.timeout_ms <= MAX_TIMEOUT_MS:
             raise ValueError(f"Solver timeout must be an integer from 1 to {MAX_TIMEOUT_MS} ms.")
+
+    def with_cache(self, directory: Path) -> "Solver":
+        try:
+            path, version = solver_version(self.executable)
+            identity = f"{path}\0{version}\0{executable_digest(path)}"
+            cache = ProofCache(directory.resolve(), identity)
+        except (OSError, RuntimeError, ValueError):
+            return self
+        return replace(self, executable=str(path), cache=cache)
 
 
 SolverInput = str | Solver
@@ -66,10 +80,15 @@ def _with_budget(script: str, timeout_ms: int) -> str:
     return option + script
 
 
-def status(z3: SolverInput, script: str) -> str:
-    verdict, _, details = query(z3, f"{script}(check-sat)\n(get-info :reason-unknown)\n").partition(
-        "\n"
-    )
+def status(z3: SolverInput, script: str, *, cacheable: bool = False) -> str:
+    entry = None
+    if cacheable and isinstance(z3, Solver) and z3.cache is not None and z3.cache_scope:
+        entry = z3.cache.entry(z3.cache_scope, z3.timeout_ms, script)
+        if is_proved(entry):
+            return "unsat"
+    verdict, _, _ = query(z3, f"{script}(check-sat)\n(get-info :reason-unknown)\n").partition("\n")
     if verdict not in {"sat", "unsat"}:
         raise VerificationError("Invalid status returned by Z3.", stage="tool")
+    if verdict == "unsat" and entry is not None:
+        remember_proof(entry)
     return verdict

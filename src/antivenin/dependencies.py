@@ -53,6 +53,7 @@ class Dependency:
     document: SpecDocument
     markdown: MarkdownAdapter | None
     capabilities: frozenset[str]
+    digest: str = ""
 
 
 @dataclass(frozen=True)
@@ -269,7 +270,13 @@ def load_dependency(path: Path, workspace: Path) -> Dependency:
                 raise problem(f"Invalid dependency {path.name!r}: {parsed.diagnostics[0].message}")
             validate_executable_syntax(parsed.spec, markdown)
             document = effective_document(path, parsed.spec, markdown)
-            return Dependency(path, document, markdown, frozenset(declared_capabilities(document)))
+            return Dependency(
+                path,
+                document,
+                markdown,
+                frozenset(declared_capabilities(document)),
+                hashlib.sha256(raw).hexdigest(),
+            )
         foreign = next(
             (profile for suffix, profile in FOREIGN.items() if path.name.endswith(suffix)), None
         )
@@ -299,7 +306,7 @@ def load_foreign(path: Path, raw: bytes, text: str, workspace: Path, foreign) ->
         "pure",
         *document.permissions.denied,
     }
-    return Dependency(path, document, None, capabilities)
+    return Dependency(path, document, None, capabilities, hashlib.sha256(raw).hexdigest())
 
 
 def is_portable(kind: str) -> bool:

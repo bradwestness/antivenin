@@ -16,6 +16,8 @@
   location when the solver cannot decide it.
 - Validate Django Polls inputs at the verified policy boundary and document how
   the Django and Warehouse adapters establish their contract preconditions.
+- Add an opt-in proof cache keyed by the solver binary, checked sources, spec
+  and dependency snapshots, and generated SMT query.
 - Add a Django polls app and case study with a verified voting policy,
   authenticated voting, and database-enforced ballot uniqueness.
 
