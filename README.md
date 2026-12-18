@@ -132,8 +132,8 @@ constructs are verification errors. See [Core conformance status and checks](CON
 - Match the Python signature, including positional-only and keyword-only markers
   and literal defaults. The proof assumes exact built-in `int`, `bool`, `str`, and
   `bytes` inputs. A return or parameter can also be `int | None` or
-  `bool | None`. Use an explicit
-  `is None` or `is not None` check before consuming the wrapped value.
+  `bool | None`. An explicit `is None` or `is not None` check can guard a
+  later operand of `and` or `or`, as in `status is None or status >= 500`.
   Boundary validation remains the caller's responsibility.
 - Use `i32` or `i64` in Markdown and `Annotated[int, "i32"]` or
   `Annotated[int, "i64"]` in Python for signed integer boundaries. Ordinary

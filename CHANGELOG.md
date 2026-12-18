@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve optional-value guards across Python's short-circuit `and` and `or`
+  expressions and their reachable branches.
 - Add CSV calibration, webhook delivery, and transit fare capping examples to
   exercise binary64 and optional inputs, virtual ports and replay, and checked
   arithmetic with interface bindings.
