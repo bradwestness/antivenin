@@ -23,10 +23,15 @@ this repository root:
 PYTHONPATH=src:../verifiedmark/src python3 -m antivenin verify examples
 ```
 
-The [refund example](examples/refunds/refunds.py.v.md) pairs with
-[`refunds.py`](examples/refunds/refunds.py). Its first example leaves
-`refunded_cents` blank so the call uses the declared default. The code is usable
-through an ordinary Python import and has no runtime dependency on the verifier.
+## Examples
+
+- [Django Polls](examples/django-polls/README.md) puts a verified voting rule
+  inside a Django app with sign-in, ballots, and public results. The
+  [case study](examples/django-polls/CASE_STUDY.md) shows a bug the Markdown
+  examples miss and explains how the database handles overlapping votes.
+- [Refund eligibility](examples/refunds/refunds.py.v.md) is a single Python
+  module and its companion spec. Its first example leaves `refunded_cents`
+  blank to exercise the declared default.
 
 For a project that already uses pytest, enable Markdown collection in
 `pyproject.toml` after adding Antivenin to its development environment:

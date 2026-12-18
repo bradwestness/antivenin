@@ -1,0 +1,29 @@
+{% extends "polls/base.html" %}
+{% block title %}{{ poll.question }}{% endblock %}
+{% block content %}
+  <p><a class="back-link" href="{% url 'polls:index' %}">All polls</a></p>
+  <header class="poll-heading">
+    <p class="status" data-status="{{ status }}">{{ status }}</p>
+    <h1>{{ poll.question }}</h1>
+    <dl class="window">
+      <div><dt>Opens</dt><dd><time datetime="{{ poll.opens_at|date:'c' }}">{{ poll.opens_at|date:"M j, Y · H:i" }} UTC</time></dd></div>
+      <div><dt>Closes</dt><dd><time datetime="{{ poll.closes_at|date:'c' }}">{{ poll.closes_at|date:"M j, Y · H:i" }} UTC</time></dd></div>
+    </dl>
+  </header>
+  {{ form.choice.errors }}
+  {% if voted %}
+    <p>You already voted in this poll.</p>
+  {% elif can_vote and user.is_authenticated %}
+    <form method="post" action="{% url 'polls:vote' poll.slug %}">
+      {% csrf_token %}
+      <fieldset>
+        <legend>Choose one option</legend>
+        {{ form.choice }}
+      </fieldset>
+      <button type="submit">Cast vote</button>
+    </form>
+  {% elif can_vote %}
+    <p><a href="{% url 'login' %}?next={{ request.path|urlencode }}">Sign in to vote</a></p>
+  {% endif %}
+  <p><a href="{% url 'polls:results' poll.slug %}">View results</a></p>
+{% endblock %}

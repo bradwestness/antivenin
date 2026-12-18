@@ -1,0 +1,19 @@
+{% extends "polls/base.html" %}
+{% block title %}Results · {{ poll.question }}{% endblock %}
+{% block content %}
+  <p><a class="back-link" href="{% url 'polls:detail' poll.slug %}">Back to poll</a></p>
+  <header class="poll-heading">
+    <h1>{{ poll.question }}</h1>
+    <p>{{ total }} ballot{{ total|pluralize }} cast</p>
+  </header>
+  <section aria-label="Results">
+    {% for choice in choices %}
+      <div class="result">
+        <div><label for="result-{{ choice.pk }}">{{ choice.text }}</label><strong>{{ choice.vote_count }}</strong></div>
+        <progress id="result-{{ choice.pk }}" value="{{ choice.vote_count }}" max="{{ total|default:1 }}">{{ choice.vote_count }}</progress>
+      </div>
+    {% empty %}
+      <p>This poll has no options yet.</p>
+    {% endfor %}
+  </section>
+{% endblock %}

@@ -7,7 +7,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def main() -> int:
-    paths = sorted((ROOT / "src").rglob("*.py"))
+    paths = sorted(
+        path
+        for directory in ("src", "examples")
+        for path in (ROOT / directory).rglob("*.py")
+        if not any(part.startswith(".") for part in path.relative_to(ROOT).parts)
+    )
     oversized = []
     for path in paths:
         with path.open(encoding="utf-8") as source:

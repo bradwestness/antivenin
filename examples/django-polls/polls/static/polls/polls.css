@@ -1,0 +1,155 @@
+:root[data-theme="light"] {
+  --pico-background-color: #f7f6ef;
+  --pico-color: #263127;
+  --pico-muted-color: #596557;
+  --pico-primary: #2f6049;
+  --pico-primary-background: #2f6049;
+  --pico-primary-hover-background: #244b39;
+  --pico-primary-hover: #244b39;
+  --pico-card-background-color: #fffefa;
+  --pico-card-box-shadow: none;
+  --pico-progress-color: #2f6049;
+}
+
+.frame {
+  width: min(100% - 2.5rem, 43rem);
+  margin-inline: auto;
+}
+
+.site-header {
+  border-bottom: 1px solid #dadace;
+}
+
+.site-header nav {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  padding-block: 0.65rem;
+}
+
+.site-header nav ul {
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.site-header nav li {
+  padding: 0;
+}
+
+.site-header .wordmark {
+  color: var(--pico-color);
+  font-weight: 700;
+}
+
+main.frame {
+  padding-block: clamp(2rem, 6vw, 4rem) 4rem;
+}
+
+h1,
+.poll-card h2 {
+  font-family: Georgia, serif;
+  font-weight: 500;
+}
+
+h1 {
+  max-width: 19ch;
+  font-size: clamp(2.1rem, 6vw, 3.4rem);
+}
+
+.poll-card {
+  border: 1px solid #dadace;
+}
+
+.poll-card h2 {
+  font-size: clamp(1.35rem, 3vw, 1.85rem);
+  margin-bottom: 0.4rem;
+}
+
+.poll-card h2 a {
+  color: var(--pico-color);
+  text-decoration-color: #809383;
+  text-underline-offset: 0.16em;
+}
+
+.status {
+  width: fit-content;
+  margin-bottom: 0.65rem;
+  padding: 0.16rem 0.55rem;
+  border-radius: 0.25rem;
+  background: #e7e7dc;
+  color: #394239;
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
+.status[data-status="Open"] {
+  background: #dceadf;
+  color: #244b39;
+}
+
+.status[data-status="Upcoming"] {
+  background: #f0e3cc;
+  color: #62491d;
+}
+
+.window,
+.back-link {
+  color: var(--pico-muted-color);
+  font-size: 0.92rem;
+}
+
+.poll-card .window,
+.sign-out,
+.sign-out button {
+  margin: 0;
+}
+
+.sign-out button {
+  width: auto;
+  padding: 0.35rem 0.65rem;
+}
+
+.poll-heading {
+  margin-bottom: 1.8rem;
+}
+
+.window div {
+  display: flex;
+  gap: 0.8rem;
+}
+
+.window dt {
+  width: 3rem;
+  font-weight: 650;
+}
+
+.window dd {
+  margin: 0;
+}
+
+.notice,
+.errorlist {
+  border-left: 3px solid var(--pico-primary);
+  padding: 0.5rem 0.75rem;
+  background: #e9eee6;
+}
+
+.notice.error,
+.errorlist {
+  border-color: #9e4739;
+  background: #f7e8e4;
+}
+
+.result {
+  margin-bottom: 1rem;
+}
+
+.result div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.login-form {
+  max-width: 25rem;
+}

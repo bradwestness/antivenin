@@ -1,0 +1,37 @@
+{% load static %}
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Polls{% endblock %} · Antivenin</title>
+  <link rel="stylesheet" href="{% static 'polls/pico.min.css' %}">
+  <link rel="stylesheet" href="{% static 'polls/polls.css' %}">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="frame" aria-label="Main">
+      <ul><li><a class="wordmark" href="{% url 'polls:index' %}">Antivenin Polls</a></li></ul>
+      <ul>
+        {% if user.is_staff %}<li><a href="{% url 'admin:index' %}">Admin</a></li>{% endif %}
+        {% if user.is_authenticated %}
+          <li>
+            <form class="sign-out" method="post" action="{% url 'logout' %}">
+              {% csrf_token %}
+              <button class="outline secondary" type="submit">Sign out</button>
+            </form>
+          </li>
+        {% else %}
+          <li><a href="{% url 'login' %}">Sign in</a></li>
+        {% endif %}
+      </ul>
+    </nav>
+  </header>
+  <main class="frame">
+    {% for message in messages %}
+      <p class="notice {{ message.tags }}" role="status">{{ message }}</p>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

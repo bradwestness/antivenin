@@ -1,0 +1,21 @@
+{% extends "polls/base.html" %}
+{% block content %}
+  <h1>Polls</h1>
+  <div class="poll-list">
+    {% for entry in entries %}
+      <article class="poll-card">
+        <p class="status" data-status="{{ entry.status }}">{{ entry.status }}</p>
+        <h2><a href="{% url 'polls:detail' entry.poll.slug %}">{{ entry.poll.question }}</a></h2>
+        {% if entry.status == "Upcoming" %}
+          <p class="window">Opens <time datetime="{{ entry.poll.opens_at|date:'c' }}">{{ entry.poll.opens_at|date:"M j, Y · H:i" }} UTC</time></p>
+        {% elif entry.status == "Open" %}
+          <p class="window">Closes <time datetime="{{ entry.poll.closes_at|date:'c' }}">{{ entry.poll.closes_at|date:"M j, Y · H:i" }} UTC</time></p>
+        {% else %}
+          <p class="window">Closed <time datetime="{{ entry.poll.closes_at|date:'c' }}">{{ entry.poll.closes_at|date:"M j, Y · H:i" }} UTC</time></p>
+        {% endif %}
+      </article>
+    {% empty %}
+      <p>There are no polls yet.</p>
+    {% endfor %}
+  </div>
+{% endblock %}
