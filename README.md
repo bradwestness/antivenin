@@ -10,25 +10,26 @@ collects Markdown examples alongside Python tests.
 
 ## Try it
 
-Use Python 3.10 or later, [uv](https://docs.astral.sh/uv/), and a `z3` executable on
-`PATH`. Set `ANTIVENIN_Z3` or pass `--z3` to select a specific executable.
+Use Python 3.10 or later and a `z3` executable on `PATH`. Install Antivenin
+and its Python dependencies from PyPI:
+
+```bash
+python -m pip install antivenin
+antivenin doctor
+```
+
+Set `ANTIVENIN_Z3` or pass `--z3` to select a specific executable.
 Use `antivenin verify --timeout-ms` to change the time budget per solver query.
 Use `antivenin verify --cache-dir ~/.cache/antivenin` to reuse proved
 obligations from a trusted local directory. Antivenin reruns the examples.
+
+To run the included examples from a checkout, use [uv](https://docs.astral.sh/uv/):
 
 ```bash
 uv run antivenin doctor
 uv run antivenin check examples
 uv run antivenin verify examples --json
 uv run pytest
-```
-
-The project resolves the VerifiedMark Core dependency from its pinned upstream Git
-revision. To run directly against an existing checkout of VerifiedMark v0.2.0 from
-this repository root:
-
-```bash
-PYTHONPATH=src:../verifiedmark/src python3 -m antivenin verify examples
 ```
 
 ## Examples
