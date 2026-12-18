@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.1
+
 - Recognize the released Python profile 0.1 and run its tagged verdict
   vectors in CI alongside the frozen Core 0.2.0 corpus.
 
