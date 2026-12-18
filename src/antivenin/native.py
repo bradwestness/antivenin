@@ -6,6 +6,7 @@ from types import NoneType
 from verifiedmark import Diagnostic, SpecExpectFailure, parse_document
 from verifiedmark.syntax import detect_fence_open
 
+from .errors import IndeterminateDiagnostic
 from .value_types import Sort
 
 
@@ -50,6 +51,7 @@ def run_native(namespace: dict, test: NativeTest, spec: str) -> Diagnostic | Non
 def expects_failure(expected: SpecExpectFailure | None, issue: Diagnostic) -> bool:
     return (
         expected is not None
+        and not isinstance(issue, IndeterminateDiagnostic)
         and issue.stage == expected.stage
         and (
             expected.contains is None

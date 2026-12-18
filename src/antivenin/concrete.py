@@ -7,11 +7,11 @@ from .arithmetic import at_boundary
 from .errors import VerificationError
 from .integer_smt import UNBOUNDED_BIT_OPERATIONS
 from .logic import DATATYPES, Term, byte_literal, conjunction, literal, require, smt_sort
-from .proof import query
 from .records import Enumeration, Records, VariantUnion, as_python, from_python, named_declarations
 from .safety import Requirement
 from .signature import ports_for
 from .smt_model import decode_value, expressions, read_values
+from .solver import SolverInput, query
 from .value_types import BUFFER, EnumValue, NamedType, RecordValue, Sort, Value, payload_type
 from .virtual_host import VirtualHost
 
@@ -77,7 +77,7 @@ class ConcreteCalls:
     functions: dict
     records: Records
     namespace: dict | None = None
-    z3: str = "z3"
+    z3: SolverInput = "z3"
     host: VirtualHost | None = None
     allow_ports: bool = False
     observations: list[Value] = field(default_factory=list)

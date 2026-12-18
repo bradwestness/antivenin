@@ -16,6 +16,7 @@ from .native import expects_failure, run_native
 from .proof import prove
 from .scenarios import run_scenario
 from .simulation import run_simulation
+from .solver import SolverInput
 from .state_machine import run_machine
 from .value_types import report_inputs, report_value
 
@@ -69,7 +70,7 @@ def run_examples(module: CheckedModule) -> tuple[int, Diagnostic | None]:
     return len(module.examples), None
 
 
-def verify_module(module: CheckedModule, z3: str) -> tuple[int, Diagnostic | None]:
+def verify_module(module: CheckedModule, z3: SolverInput) -> tuple[int, Diagnostic | None]:
     total = 0
     for dependency in module.linked_modules:
         count, issue = verify_module(dependency, z3)
@@ -142,7 +143,7 @@ def run_machines(module: CheckedModule) -> tuple[int, Diagnostic | None]:
     return len(module.state_machines), None
 
 
-def run_fuzz_plans(module: CheckedModule, z3: str) -> tuple[int, Diagnostic | None]:
+def run_fuzz_plans(module: CheckedModule, z3: SolverInput) -> tuple[int, Diagnostic | None]:
     if not module.fuzz:
         return 0, None
     total = 0
@@ -151,14 +152,16 @@ def run_fuzz_plans(module: CheckedModule, z3: str) -> tuple[int, Diagnostic | No
         try:
             count, diagnostic = run_fuzz(plan, namespace, z3, str(module.path))
         except VerificationError as error:
-            return total, error.diagnostic(module.path, target=plan.function)
+            return total, error.diagnostic(
+                module.path, target=plan.function, line=error.line or plan.line
+            )
         total += count
         if diagnostic is not None:
             return total, diagnostic
     return total, None
 
 
-def run_simulations(module: CheckedModule, z3: str) -> tuple[int, Diagnostic | None]:
+def run_simulations(module: CheckedModule, z3: SolverInput) -> tuple[int, Diagnostic | None]:
     if not module.simulations:
         return 0, None
     total = 0
@@ -190,7 +193,7 @@ def execution_order(roots: list[CheckedModule]) -> list[CheckedModule]:
     return list(ordered.values())
 
 
-def run_pipeline(checked: Scan, z3: str, counters: Counters) -> None:
+def run_pipeline(checked: Scan, z3: SolverInput, counters: Counters) -> None:
     if checked.diagnostics:
         return
     active = checked.checked

@@ -3,16 +3,18 @@
 import random
 import struct
 from dataclasses import dataclass
+from pathlib import Path
 
 from verifiedmark import Diagnostic, SpecSimulate
 
 from .concrete import ConcreteCalls
 from .contract import Expression
 from .document import FunctionSpec
-from .errors import VerificationError
+from .errors import SolverIndeterminate, VerificationError
 from .logic import literal
 from .records import Records
 from .scenarios import setup_step
+from .solver import SolverInput
 from .value_types import RecordValue, Value, report_value
 from .virtual_host import Clock, File, Request, Response, Row, VirtualHost
 
@@ -113,7 +115,7 @@ def simulations_for(
     ]
 
 
-def execute(plan: Simulation, namespace: dict, seed: int, z3: str) -> Replay:
+def execute(plan: Simulation, namespace: dict, seed: int, z3: SolverInput) -> Replay:
     host = VirtualHost(rng=random.Random(seed), clock_ms=seed)
     for step in plan.setup:
         host.apply_setup(step)
@@ -155,7 +157,7 @@ def failure(plan: Simulation, spec: str, seed: int, message: str, **extra) -> Di
 
 
 def run_simulation(
-    plan: Simulation, namespace: dict, spec: str, z3: str = "z3"
+    plan: Simulation, namespace: dict, spec: str, z3: SolverInput = "z3"
 ) -> tuple[int, Diagnostic | None]:
     for offset in range(plan.seeds):
         seed = plan.seed_start + offset
@@ -163,6 +165,8 @@ def run_simulation(
             replay = execute(plan, namespace, seed, z3)
             if offset == 0 and not same_replay(replay, execute(plan, namespace, seed, z3)):
                 return 1, failure(plan, spec, seed, "First seed replay diverged.")
+        except SolverIndeterminate as error:
+            return offset + 1, error.diagnostic(Path(spec), target=plan.name, line=plan.line)
         except (ArithmeticError, ValueError, TypeError) as error:
             return offset + 1, failure(plan, spec, seed, str(error))
         for index, result in enumerate(replay.properties):

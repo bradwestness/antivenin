@@ -15,8 +15,6 @@ Shipped items move to [CHANGELOG.md](CHANGELOG.md).
 
 ## Next
 
-- Report the exact proof obligation when Z3 times out and allow a configurable
-  solver budget.
 - Exercise and document how Django views and CLI entry points validate exact
   built-in types and `Given` clauses before calling a verified core. Expand the
   [Django Polls case study](examples/django-polls/CASE_STUDY.md) to show the

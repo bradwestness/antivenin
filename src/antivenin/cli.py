@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import __version__
 from .review import collapsed_specs, git_root, initialize
+from .solver import DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, Solver
 from .solver_check import solver_version
 from .verification import run
 
@@ -42,6 +43,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "verify":
             target.add_argument("--z3", default=z3_default)
             target.add_argument(
+                "--timeout-ms",
+                type=_solver_timeout,
+                default=DEFAULT_TIMEOUT_MS,
+                help="Z3 time budget per query in milliseconds (default: %(default)s).",
+            )
+            target.add_argument(
                 "--check-pairs",
                 action="store_true",
                 help="Also verify every Git-collapsed Python implementation.",
@@ -58,14 +65,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         required = tuple(collapsed_specs(git_root())) if getattr(args, "check_pairs", False) else ()
     except (OSError, ValueError) as error:
         parser.error(str(error))
+    proof = args.command == "verify"
     report = run(
         args.paths,
-        proof=args.command == "verify",
-        z3=getattr(args, "z3", "z3"),
+        proof=proof,
+        z3=Solver(args.z3, args.timeout_ms) if proof else "z3",
         required_specs=required,
     )
     _print_report(report, json_output=args.json)
     return 0 if report["passed"] else 1
+
+
+def _solver_timeout(raw: str) -> int:
+    value = int(raw)
+    if not 1 <= value <= MAX_TIMEOUT_MS:
+        raise argparse.ArgumentTypeError(f"Timeout must be from 1 to {MAX_TIMEOUT_MS} ms.")
+    return value
 
 
 def _doctor(z3: str) -> int:
