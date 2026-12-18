@@ -5,11 +5,10 @@ Shipped items move to [CHANGELOG.md](CHANGELOG.md).
 
 ## Now
 
-- Build and install the Antivenin wheel in a clean environment, then smoke-test
-  the CLI and opt-in pytest collector. Add a solver check that reports the Z3
-  executable and version.
-- Stabilize and pin the published Python profile version. Pin the shared Python
-  verdict vectors alongside the frozen Core corpus and run both in CI.
+- Stabilize and pin a released Python profile. CI pins the current draft and
+  its shared verdict vectors separately from the frozen Core corpus.
+- Enable index-only Antivenin installs once VerifiedMark publishes its frozen
+  Core package. [VerifiedMark #49](https://github.com/bradwestness/verifiedmark/issues/49)
 
 ## Next
 

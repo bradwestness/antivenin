@@ -18,8 +18,8 @@ uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.2.0 --requir
 
 The audit checks the frozen Core document and report fixtures and runs the local
 Python conformance corpus. The second command also checks the verdict vectors
-from the draft profile. CI runs the audit with `--require-full` on both supported
-Python matrix versions.
+from the draft profile. CI runs the audit with `--require-full` and a separate
+pin for the draft Python vectors on both supported Python matrix versions.
 
 ## Executable coverage
 

@@ -14,6 +14,7 @@ Use Python 3.10 or later, [uv](https://docs.astral.sh/uv/), and a `z3` executabl
 `PATH`. Set `ANTIVENIN_Z3` or pass `--z3` to select a specific executable.
 
 ```bash
+uv run antivenin doctor
 uv run antivenin check examples
 uv run antivenin verify examples --json
 uv run pytest

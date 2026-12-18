@@ -7,6 +7,8 @@
   example rows in pytest.
 - Add `antivenin init` for editor nesting and optional GitHub diff collapsing,
   plus `verify --check-pairs` to keep collapsed Python modules covered in CI.
+- Add `antivenin doctor` to inspect Z3, smoke-test a clean wheel installation,
+  and run the pinned shared Python verdicts alongside the frozen Core corpus.
 - Add a Django polls app and case study with a verified voting policy,
   authenticated voting, and database-enforced ballot uniqueness.
 

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import __version__
 from .review import collapsed_specs, git_root, initialize
+from .solver_check import solver_version
 from .verification import run
 
 
@@ -16,6 +17,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="antivenin", description="VerifiedMark for Python")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
+    z3_default = os.environ.get("ANTIVENIN_Z3", "z3")
+    doctor = commands.add_parser("doctor", help="Report the Z3 executable and version.")
+    doctor.add_argument("--z3", default=z3_default)
     init = commands.add_parser("init", help="Configure spec-first review in a Git workspace.")
     init.add_argument("--vscode", action="store_true", help="Enable VS Code Explorer file nesting.")
     init.add_argument(
@@ -36,13 +40,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             "--json", action="store_true", help="Emit a verifiedmark-report/0.2 report."
         )
         if command == "verify":
-            target.add_argument("--z3", default=os.environ.get("ANTIVENIN_Z3", "z3"))
+            target.add_argument("--z3", default=z3_default)
             target.add_argument(
                 "--check-pairs",
                 action="store_true",
                 help="Also verify every Git-collapsed Python implementation.",
             )
     args = parser.parse_args(argv)
+    if args.command == "doctor":
+        return _doctor(args.z3)
     try:
         if args.command == "init":
             if not args.vscode and not args.collapse_verified:
@@ -60,6 +66,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     _print_report(report, json_output=args.json)
     return 0 if report["passed"] else 1
+
+
+def _doctor(z3: str) -> int:
+    try:
+        path, version = solver_version(z3)
+    except (OSError, ValueError) as error:
+        print(f"antivenin: {error}", file=sys.stderr)
+        return 1
+    print(f"{path}\n{version}")
+    return 0
 
 
 def _print_report(report: dict, *, json_output: bool) -> None:
