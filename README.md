@@ -4,6 +4,8 @@ Write contracts and examples in Markdown beside an ordinary Python module. Antiv
 checks signatures and verifies the implementation with Z3. An opt-in pytest plugin
 collects Markdown examples alongside Python tests.
 
+[Project site](https://antivenin.westness.cc/)
+
 ## Try it
 
 Use Python 3.10 or later, [uv](https://docs.astral.sh/uv/), and a `z3` executable on
@@ -31,7 +33,14 @@ PYTHONPATH=src:../verifiedmark/src python3 -m antivenin verify examples
   examples miss and explains how the database handles overlapping votes.
 - [Refund eligibility](examples/refunds/refunds.py.v.md) is a single Python
   module and its companion spec. Its first example leaves `refunded_cents`
-  blank to exercise the declared default.
+  blank to exercise the declared default. The [limit example](examples/refunds/refund_limit.py.v.md)
+  uses an optional argument, a private helper, and a named scalar fixture.
+- [Lending](examples/lending/README.md) runs deterministic scenarios over
+  ordinary injected clock and database callables, then replays a seeded simulation.
+- [File fixtures](examples/files/header.py.v.md) tests a byte prefix against
+  the contents of an adjacent binary file.
+- [Quote interfaces](examples/interfaces/) proves a capped quote implementation
+  against its own contract and the sibling interface's contract.
 
 For a project that already uses pytest, enable Markdown collection in
 `pyproject.toml` after adding Antivenin to its development environment:
@@ -50,13 +59,16 @@ contracts and run the examples as a combined check.
 Antivenin implements an initial subset of [VerifiedMark Core 0.2](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md)
 under the draft ID `verifiedmark-python/0.1`. It emits `verifiedmark-report/0.2`
 with source locations and concrete inputs on refutation. Unsupported
-constructs are verification errors.
+constructs are verification errors. See [Core conformance status and checks](CONFORMANCE.md).
 
-- Pair `module.py.v.md` with `module.py`. The module may contain a docstring and
-  the plain, top-level functions declared in `## Behavior`. Declare
+- Pair `module.py.v.md` with `module.py`. Use plain top-level Python functions
+  and underscore-prefixed private helpers. Declare pure functions with
   `` - Only: `pure` `` under `## Permissions`.
 - Match the Python signature, including positional-only and keyword-only markers
-  and literal defaults. The proof assumes exact built-in `int` and `bool` inputs.
+  and literal defaults. The proof assumes exact built-in `int`, `bool`, `str`, and
+  `bytes` inputs. A return or parameter can also be `int | None` or
+  `bool | None`. Use an explicit
+  `is None` or `is not None` check before consuming the wrapped value.
   Boundary validation remains the caller's responsibility.
 - Implement with integer arithmetic (`+`, `-`, `*`), typed comparisons and
   Boolean expressions, local assignments, branches, and returns. The verifier
@@ -64,6 +76,16 @@ constructs are verification errors.
 - Use Core `Given`, `Returns`, and `When ... returns` clauses over supported
   expressions. A proof assumes `Given` and rejects inconsistent preconditions.
 - Use one Markdown table per function with a column for each parameter and a
-  `returns` column. A blank input cell omits a defaulted argument.
+  `returns` column. A blank input cell omits a defaulted argument. Scalar
+  `Case` blocks, named scalar constants, typed text and binary file fixtures,
+  and bounded integer and Boolean fuzz generators also work.
+- Use isolated deterministic scenarios for functions with the draft clock,
+  database, and RNG ports. Simulations sweep seeds and replay the first seed. Reports
+  distinguish exercised scenarios from formal proofs. Standalone pure
+  `## Tests` suites can assert native success and match an expected failure by
+  stage and diagnostic text.
+- Use `_package.py.v.md` for inherited directory permissions. An enclosed spec
+  can narrow its parent ceiling, and a pure module can prove refinement of a
+  sibling `## Interface` spec.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for verification commands.

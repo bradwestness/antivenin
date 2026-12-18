@@ -10,7 +10,7 @@ EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 @unittest.skipUnless(importlib.util.find_spec("pytest"), "pytest is required for collection tests")
 class PytestIntegrationTests(unittest.TestCase):
     def test_markdown_rows_collect_and_run_as_pytest_items(self):
-        for example, count in [("refunds", 4), ("django-polls", 7)]:
+        for example, count in [("refunds", 10), ("django-polls", 7), ("lending", 2)]:
             with self.subTest(example=example):
                 self.assert_example_passes(example, count)
 

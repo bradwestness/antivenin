@@ -3,9 +3,15 @@
 import re
 
 from .errors import VerificationError
-from .logic import Term, binary, conjunction, literal, require, unary
+from .logic import Term, binary, conjunction, is_none, literal, require, sequence_call, unary
+from .sequences import PREDICATES
+from .string_literals import STRING, STRING_TOKEN, decode_string
 
-TOKEN = re.compile(r"[ \t]*(0[xX][0-9a-fA-F]+|[0-9]+|[A-Za-z_][A-Za-z_0-9]*|<=|>=|==|!=|[()+*<>-])")
+TOKEN = re.compile(
+    r"[ \t]*("
+    + STRING_TOKEN
+    + r"|0[xX][0-9a-fA-F]+|[0-9]+|[A-Za-z_][A-Za-z_0-9]*|<=|>=|==|!=|[(),+*<>-])"
+)
 ORDERING = {"<", "<=", ">", ">="}
 PRECEDENCE = {
     "implies": 1,
@@ -13,6 +19,7 @@ PRECEDENCE = {
     "and": 3,
     "==": 4,
     "!=": 4,
+    "is": 5,
     "<": 5,
     "<=": 5,
     ">": 5,
@@ -65,6 +72,9 @@ class Expression:
         equality_seen = False
         while (precedence := PRECEDENCE.get(self.tokens[self.cursor], 0)) >= minimum:
             operator = self.take()
+            if operator == "is":
+                left = self.none_predicate(left)
+                continue
             if operator in ORDERING:
                 left = self.ordering(left, operator, precedence)
                 continue
@@ -77,6 +87,17 @@ class Expression:
             right = self.parse_at(precedence if operator == "implies" else precedence + 1)
             left = binary("=>" if operator == "implies" else operator, left, right, self.line)
         return left
+
+    def none_predicate(self, term: Term) -> Term:
+        negate = self.tokens[self.cursor] == "not"
+        if negate:
+            self.take()
+        if self.take() != "None":
+            raise VerificationError(
+                "Expected None after is or is not.", stage="parse", line=self.line
+            )
+        condition = is_none(term)
+        return unary("not", condition) if negate else condition
 
     def ordering(self, left: Term, operator: str, precedence: int) -> Term:
         terms = []
@@ -91,12 +112,15 @@ class Expression:
     def atom(self) -> Term:
         token = self.take()
         if token == "(":
-            term = self.parse_at(1)
-            if self.take() != ")":
-                raise VerificationError("Expected ')' in contract.", stage="parse", line=self.line)
-            return term
+            return self.group()
         if token in {"-", "not"}:
             return unary(token, self.atom(), self.line)
+        if STRING.fullmatch(token):
+            return literal(decode_string(token, self.line))
+        if token in PREDICATES | {"len"} and self.tokens[self.cursor] == "(":
+            return self.sequence_builtin(token)
+        if token == "None":
+            return literal(None)
         if token in {"true", "false"}:
             return literal(token == "true")
         if token[0].isdigit():
@@ -112,3 +136,21 @@ class Expression:
                 f"Unknown contract name {token!r}.", stage="parse", line=self.line
             )
         return self.names[token]
+
+    def group(self) -> Term:
+        term = self.parse_at(1)
+        if self.take() != ")":
+            raise VerificationError("Expected ')' in contract.", stage="parse", line=self.line)
+        return term
+
+    def sequence_builtin(self, name: str) -> Term:
+        self.take()
+        args = [self.parse_at(1)]
+        while self.tokens[self.cursor] == ",":
+            self.take()
+            args.append(self.parse_at(1))
+        if self.take() != ")":
+            raise VerificationError(
+                "Expected ')' after predicate arguments.", stage="parse", line=self.line
+            )
+        return sequence_call(name, args, self.line)

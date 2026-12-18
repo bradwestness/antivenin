@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from .examples import Example, example_value, matches_example, namespace_for
+from .scenarios import Scenario, run_scenario
 from .verification import SUFFIX, check_module
 
 
@@ -22,11 +23,15 @@ class MarkdownFile(pytest.File):
                 f"{d.file or d.spec}:{d.line or 1}: [{d.stage}] {d.message}" for d in diagnostics
             )
             raise self.CollectError(errors)
-        if module.examples:
+        if module.examples or module.scenarios:
             namespace = namespace_for(module.code)
             for example in module.examples:
                 yield MarkdownExample.from_parent(
                     self, name=example.id, example=example, namespace=namespace
+                )
+            for scenario in module.scenarios:
+                yield MarkdownScenario.from_parent(
+                    self, name=scenario.id, scenario=scenario, namespace=namespace
                 )
 
 
@@ -45,3 +50,17 @@ class MarkdownExample(pytest.Item):
 
     def reportinfo(self):
         return self.path, self.example.line - 1, self.name
+
+
+class MarkdownScenario(pytest.Item):
+    def __init__(self, *, scenario: Scenario, namespace: dict, **kwargs):
+        super().__init__(**kwargs)
+        self.scenario = scenario
+        self.namespace = namespace
+
+    def runtest(self):
+        issue = run_scenario(self.namespace, self.scenario, str(self.path))
+        assert issue is None, issue.to_dict() if issue else ""
+
+    def reportinfo(self):
+        return self.path, self.scenario.line - 1, self.name

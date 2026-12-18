@@ -2,36 +2,79 @@
 
 import ast
 from inspect import Parameter, Signature
+from types import NoneType
 
 from .errors import VerificationError
+from .value_types import (
+    OPTIONAL_BOOL,
+    OPTIONAL_INT,
+    SCALARS,
+    Port,
+    Sort,
+    Value,
+    accepts,
+    annotation_name,
+)
 
-SCALARS = {"int": int, "bool": bool}
 
-
-def annotation_type(node: ast.expr | None) -> type[int] | type[bool]:
-    if isinstance(node, ast.Name) and node.id in SCALARS:
-        return SCALARS[node.id]
+def scalar_annotation(node: ast.expr | None) -> Sort:
+    match node:
+        case ast.Name(id=name) if name in SCALARS:
+            return SCALARS[name]
+        case ast.Constant(value=None):
+            return NoneType
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            parts = {scalar_annotation(left), scalar_annotation(right)}
+            if parts == {int, NoneType}:
+                return OPTIONAL_INT
+            if parts == {bool, NoneType}:
+                return OPTIONAL_BOOL
     raise VerificationError(
-        "Verified signatures require int or bool annotations.", line=getattr(node, "lineno", None)
+        "Expected a supported primitive or optional scalar annotation.",
+        line=getattr(node, "lineno", None),
     )
 
 
-def scalar_literal(node: ast.expr) -> int | bool:
+def annotation_type(node: ast.expr | None, name: str, kind: int) -> Sort | Port:
     match node:
-        case ast.Constant(value=value) if type(value) in (int, bool):
+        case ast.Subscript(
+            value=ast.Name(id="Callable"), slice=ast.Tuple(elts=[ast.List(elts=inputs), output])
+        ):
+            for port in Port:
+                if (port.parameter, port.inputs, port.returns) == (
+                    name,
+                    tuple(scalar_annotation(item) for item in inputs),
+                    scalar_annotation(output),
+                ) and kind is Parameter.KEYWORD_ONLY:
+                    return port
+            raise VerificationError(
+                "Invalid named, keyword-only capability port.", line=node.lineno
+            )
+        case _:
+            return scalar_annotation(node)
+
+
+def scalar_literal(node: ast.expr) -> Value:
+    match node:
+        case ast.Constant(value=None):
+            return None
+        case ast.Constant(value=value) if type(value) in SCALARS.values():
             return value
         case ast.UnaryOp(op=ast.USub(), operand=ast.Constant(value=value)) if type(value) is int:
             return -value
         case _:
-            raise VerificationError("Expected an int or bool literal.", line=node.lineno)
+            raise VerificationError("Expected a supported primitive literal.", line=node.lineno)
 
 
 def parameter(node: ast.arg, kind: int, default: ast.expr | None = None) -> Parameter:
-    annotation = annotation_type(node.annotation)
+    annotation = annotation_type(node.annotation, node.arg, kind)
     value = Parameter.empty if default is None else scalar_literal(default)
-    if value is not Parameter.empty and type(value) is not annotation:
+    if value is not Parameter.empty and (
+        isinstance(annotation, Port) or not accepts(annotation, value)
+    ):
         raise VerificationError(
-            f"Default for {node.arg!r} must have type {annotation.__name__}.", line=node.lineno
+            f"Default for {node.arg!r} must have type {annotation_name(annotation)}.",
+            line=node.lineno,
         )
     return Parameter(node.arg, kind, default=value, annotation=annotation)
 
@@ -55,7 +98,7 @@ def signature_of(fn: ast.FunctionDef) -> Signature:
         parameter(arg, Parameter.KEYWORD_ONLY, default)
         for arg, default in zip(args.kwonlyargs, args.kw_defaults, strict=True)
     )
-    return Signature(parameters, return_annotation=annotation_type(fn.returns))
+    return Signature(parameters, return_annotation=scalar_annotation(fn.returns))
 
 
 def heading_signature(text: str, line: int) -> tuple[str, Signature]:
@@ -71,6 +114,9 @@ def heading_signature(text: str, line: int) -> tuple[str, Signature]:
             or getattr(fn, "type_params", ())
         ):
             raise ValueError
+        for arg in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs):
+            arg.annotation = portable_annotation(arg.annotation)
+        fn.returns = portable_annotation(fn.returns)
         return fn.name, signature_of(fn)
     except VerificationError as error:
         raise VerificationError(str(error), stage="parse", line=line) from error
@@ -80,8 +126,25 @@ def heading_signature(text: str, line: int) -> tuple[str, Signature]:
         ) from error
 
 
+def portable_annotation(annotation: ast.expr | None) -> ast.expr | None:
+    if isinstance(annotation, ast.Name) and annotation.id == "string":
+        return ast.copy_location(ast.Name(id="str", ctx=ast.Load()), annotation)
+    if isinstance(annotation, ast.Name) and annotation.id == "unit":
+        return ast.copy_location(ast.Constant(value=None), annotation)
+    return annotation
+
+
 def core_heading(name: str, signature: Signature) -> str:
     parameters = ", ".join(
-        f"{param.name}: {param.annotation.__name__}" for param in signature.parameters.values()
+        f"{param.name}: {annotation_name(param.annotation)}"
+        for param in signature.parameters.values()
     )
-    return f"### `{name}({parameters}) -> {signature.return_annotation.__name__}`"
+    return f"### `{name}({parameters}) -> {annotation_name(signature.return_annotation)}`"
+
+
+def ports_for(signature: Signature) -> dict[str, Port]:
+    return {
+        param.name: param.annotation
+        for param in signature.parameters.values()
+        if isinstance(param.annotation, Port)
+    }
