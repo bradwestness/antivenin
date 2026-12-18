@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from .examples import Example, example_value, matches_example, namespace_for
+from .examples import Example, example_value, matches_example
+from .execution import module_namespace
 from .scenarios import Scenario, run_scenario
 from .verification import SUFFIX, check_module
 
@@ -24,7 +25,7 @@ class MarkdownFile(pytest.File):
             )
             raise self.CollectError(errors)
         if module.examples or module.scenarios:
-            namespace = namespace_for(module.code)
+            namespace = module_namespace(module)
             for example in module.examples:
                 yield MarkdownExample.from_parent(
                     self, name=example.id, example=example, namespace=namespace

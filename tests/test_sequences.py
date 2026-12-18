@@ -27,7 +27,9 @@ class SequenceTests(unittest.TestCase):
         checked, issues = check_module(self.spec)
         self.assertEqual(issues, [])
         self.assertEqual(checked.examples[0].inputs["payload"], b"VM\x00\xff")
-        self.assertEqual(run_examples(checked), (2, None))
+        self.assertEqual(checked.examples[2].inputs["payload"], b"VM header\nwith a second line")
+        self.assertEqual(checked.examples[3].inputs["payload"], b"")
+        self.assertEqual(run_examples(checked), (4, None))
 
     def test_file_fixture_cannot_escape_through_symlink(self):
         outside = self.path.with_name(self.path.name + "-outside")

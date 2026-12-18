@@ -1,22 +1,20 @@
-"""Replayable Core simulations for the draft virtual Python ports."""
+"""Run Core simulation properties with isolated, replayable virtual hosts."""
 
-import ast
 import random
+import struct
 from dataclasses import dataclass
 
 from verifiedmark import Diagnostic, SpecSimulate
 
+from .concrete import ConcreteCalls
+from .contract import Expression
 from .document import FunctionSpec
 from .errors import VerificationError
-from .scenarios import Clock, Invoke, Row, VirtualHost, expression_value, invoke, parse_step
-from .signature import ports_for
-from .value_types import Port, Value, accepts, report_inputs, report_value
-
-
-@dataclass(frozen=True)
-class Assertion:
-    call: Invoke
-    expected: Value
+from .logic import literal
+from .records import Records
+from .scenarios import setup_step
+from .value_types import RecordValue, Value, report_value
+from .virtual_host import Clock, File, Request, Response, Row, VirtualHost
 
 
 @dataclass(frozen=True)
@@ -25,70 +23,123 @@ class Simulation:
     line: int
     seed_start: int
     seeds: int
-    ports: dict[str, Port]
-    setup: list[Clock | Row]
-    assertions: list[Assertion]
+    setup: list[Clock | Row | File | Response]
+    properties: list[str]
+    overflow: str
+    constants: dict[str, Value]
+    exports: dict[str, FunctionSpec]
+    records: Records
 
 
 @dataclass(frozen=True)
 class Replay:
+    properties: tuple[bool, ...]
     values: tuple[Value, ...]
-    stdout: str
+    stdout: tuple[bytes, ...]
     effects: tuple[str, ...]
     clock_ms: int | None
-    rows: tuple[tuple[int, int], ...]
+    rows: dict[int | str, int | bytes]
+    files: dict[str, bytes]
+    requests: tuple[Request, ...]
 
 
-def compile_simulation(spec: FunctionSpec, block: SpecSimulate, line: int) -> Simulation:
-    ports = ports_for(spec.signature)
-    setup = []
-    assertions = []
-    try:
-        if block.faults:
-            raise ValueError(
-                "The Python draft supports deterministic seeded simulations without faults."
-            )
-        for given in block.given:
-            step = parse_step(spec, "given", given, ports)
-            if not isinstance(step, (Clock, Row)):
-                raise ValueError("Expected a simulation pre-state clause.")
-            setup.append(step)
-        for text in block.properties:
-            match ast.parse(text, mode="eval").body:
-                case ast.Compare(left=ast.Call() as call, ops=[ast.Eq()], comparators=[right]):
-                    expected = expression_value(right)
-                    if not accepts(spec.signature.return_annotation, expected):
-                        raise ValueError("Simulation assertion must match the return type.")
-                    assertions.append(Assertion(invoke(spec, ast.unparse(call), ports), expected))
-                case _:
-                    raise ValueError("Expected a function call compared with a scalar result.")
-    except (SyntaxError, ValueError, TypeError) as error:
-        raise VerificationError(str(error), stage="parse", line=line) from error
-    return Simulation(
-        spec.function.name, line, block.seed_start, block.seeds, ports, setup, assertions
+def replay_value(value: Value):
+    if type(value) is float:
+        return struct.pack(">d", value)
+    if isinstance(value, RecordValue):
+        return value.kind, tuple((name, replay_value(field)) for name, field in value.fields)
+    return value
+
+
+def same_replay(first: Replay, second: Replay) -> bool:
+    return (
+        tuple(map(replay_value, first.values)) == tuple(map(replay_value, second.values))
+        and first.properties == second.properties
+        and first.stdout == second.stdout
+        and first.effects == second.effects
+        and first.clock_ms == second.clock_ms
+        and first.rows == second.rows
+        and first.files == second.files
+        and first.requests == second.requests
     )
 
 
-def simulations_for(spec: FunctionSpec) -> list[Simulation]:
+def compile_simulation(
+    spec: FunctionSpec,
+    block: SpecSimulate,
+    line: int,
+    constants: dict[str, Value],
+    exports: dict[str, FunctionSpec],
+    records: Records,
+) -> Simulation:
+    setup = []
+    try:
+        if block.faults:
+            raise ValueError("The Python profile defines no simulation fault extensions.")
+        for given in block.given:
+            step = setup_step(given)
+            if not isinstance(step, (Clock, Row, File, Response)):
+                raise ValueError(
+                    "Expected a simulation pre-state clause. The header supplies the seed."
+                )
+            setup.append(step)
+        names = {name: literal(value) for name, value in constants.items()}
+        calls = ConcreteCalls(exports, records, allow_ports=True)
+        for prop in block.properties:
+            Expression(prop, names, line, spec.overflow, records, call=calls).parse()
+    except (SyntaxError, ValueError, TypeError) as error:
+        raise VerificationError(str(error), stage="parse", line=line) from error
+    return Simulation(
+        spec.function.name,
+        line,
+        block.seed_start,
+        block.seeds,
+        setup,
+        block.properties,
+        spec.overflow,
+        constants,
+        exports,
+        records,
+    )
+
+
+def simulations_for(
+    spec: FunctionSpec, specs: list[FunctionSpec], constants: dict[str, Value], records: Records
+) -> list[Simulation]:
+    exports = {item.function.name: item for item in specs}
     return [
-        compile_simulation(spec, block, line)
+        compile_simulation(spec, block, line, constants, exports, records)
         for block, line in zip(spec.function.simulate, spec.simulate_lines, strict=True)
     ]
 
 
-def execute(plan: Simulation, namespace: dict, seed: int) -> Replay:
-    host = VirtualHost(rng=random.Random(seed))
+def execute(plan: Simulation, namespace: dict, seed: int, z3: str) -> Replay:
+    host = VirtualHost(rng=random.Random(seed), clock_ms=seed)
     for step in plan.setup:
         host.apply_setup(step)
-    ports = {name: getattr(host, port.parameter) for name, port in plan.ports.items()}
-    values = []
-    for assertion in plan.assertions:
-        call = assertion.call
-        values.append(namespace[plan.name](*call.args, **call.kwargs, **ports))
-    # Source confinement only allows modeled capability calls. No profile port
-    # writes to stdout, so the virtual stdout stream is empty.
+    calls = ConcreteCalls(plan.exports, plan.records, namespace, z3, host, allow_ports=True)
+    names = {name: literal(value) for name, value in plan.constants.items()}
+    results = []
+    for prop in plan.properties:
+        predicate = Expression(
+            prop,
+            names,
+            plan.line,
+            plan.overflow,
+            plan.records,
+            call=calls,
+            truth=calls.truth,
+        ).parse()
+        results.append(calls.truth(predicate) is True)
     return Replay(
-        tuple(values), "", tuple(host.calls), host.clock_ms, tuple(sorted(host.rows.items()))
+        tuple(results),
+        tuple(calls.observations),
+        tuple(calls.output),
+        tuple(host.calls),
+        host.clock_ms,
+        host.rows,
+        host.files,
+        tuple(host.requests),
     )
 
 
@@ -103,27 +154,27 @@ def failure(plan: Simulation, spec: str, seed: int, message: str, **extra) -> Di
     )
 
 
-def run_simulation(plan: Simulation, namespace: dict, spec: str) -> tuple[int, Diagnostic | None]:
+def run_simulation(
+    plan: Simulation, namespace: dict, spec: str, z3: str = "z3"
+) -> tuple[int, Diagnostic | None]:
     for offset in range(plan.seeds):
         seed = plan.seed_start + offset
         try:
-            replay = execute(plan, namespace, seed)
-            if offset == 0 and replay != execute(plan, namespace, seed):
+            replay = execute(plan, namespace, seed, z3)
+            if offset == 0 and not same_replay(replay, execute(plan, namespace, seed, z3)):
                 return 1, failure(plan, spec, seed, "First seed replay diverged.")
-        except VerificationError as error:
+        except (ArithmeticError, ValueError, TypeError) as error:
             return offset + 1, failure(plan, spec, seed, str(error))
-        for actual, assertion in zip(replay.values, plan.assertions, strict=True):
-            if type(actual) is not type(assertion.expected) or actual != assertion.expected:
+        for index, result in enumerate(replay.properties):
+            if not result:
                 return offset + 1, failure(
                     plan,
                     spec,
                     seed,
-                    "Simulation assertion failed.",
-                    inputs={
-                        "args": [report_value(arg) for arg in assertion.call.args],
-                        "kwargs": report_inputs(assertion.call.kwargs),
-                    },
-                    expected=report_value(assertion.expected),
-                    actual=report_value(actual),
+                    "Simulation property failed.",
+                    inputs={"property": plan.properties[index]},
+                    expected=True,
+                    actual=False,
+                    returns=[report_value(value) for value in replay.values],
                 )
     return plan.seeds, None

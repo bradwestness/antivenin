@@ -1,0 +1,24 @@
+{
+  "schema_version": "verifiedmark-report/0.2",
+  "profile": "verifiedmark-rust/0.2",
+  "tool": {
+    "name": "plimsoll",
+    "version": "0.2.0"
+  },
+  "passed": true,
+  "stage": "ok",
+  "message": "Verified 1 spec(s): 1 proof(s) proved (0 cached), 1 example row(s), 0 state machine(s).",
+  "summary": {
+    "specs_checked": 1,
+    "proofs_proved": 1,
+    "proofs_cached": 0,
+    "examples_checked": 1,
+    "state_machines_verified": 0,
+    "fuzz_runs": 0,
+    "simulations_run": 0
+  },
+  "diagnostics": [],
+  "digests": {
+    "fees.rs.v.md": "sha256:e3e203d6c30a96bdf4238642ab5b116438a6898529b7cae92f1388ad295bf375"
+  }
+}

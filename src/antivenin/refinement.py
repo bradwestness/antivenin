@@ -1,21 +1,27 @@
 """Resolve local interface specs and construct behavioral-subtyping proofs."""
 
-import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from verifiedmark import SpecDocument, parse_document
+from verifiedmark import SpecDocument
 
 from .constants import constants_for
-from .document import FunctionSpec, MarkdownAdapter, adapt, declared_capabilities, functions_in
+from .document import (
+    FunctionSpec,
+    MarkdownAdapter,
+    declared_capabilities,
+    functions_in,
+    verify_function_profile,
+)
 from .errors import VerificationError
-from .logic import Term
-from .manifests import effective_document
-from .proof import Obligation, Proof, build_proof, parameters
+from .invariants import RecordModel, record_model
+from .logic import Term, conjunction, literal
+from .modular import Callee
+from .proof import Obligation, Proof, build_proof, integer_domains, parameters, preconditions
+from .records import Records, check_named_type
+from .safety import Requirement
 from .source import ReturnPath
-from .value_types import Value
-
-INTERFACE_NAME = re.compile(r"[A-Za-z_][A-Za-z_0-9-]*(?:/[A-Za-z_][A-Za-z_0-9-]*)*")
+from .value_types import NamedType, Value
 
 
 @dataclass(frozen=True)
@@ -24,80 +30,43 @@ class Interface:
     path: Path
     methods: list[FunctionSpec]
     constants: dict[str, Value]
+    target: NamedType | None = None
+    model: RecordModel | None = None
 
 
-def resolve_interfaces(path: Path, document: SpecDocument) -> list[Interface]:
-    interfaces = []
-    caps = declared_capabilities(document)
-    for reference in document.implements:
-        if reference.target is not None or INTERFACE_NAME.fullmatch(reference.interface) is None:
-            raise VerificationError(
-                "Expected a module-level local interface name.",
-                stage="dependencies",
-                line=reference.line,
-            )
-        folder = path.parent.resolve()
-        basename = reference.interface.rsplit("/", 1)[-1]
-        target = path.parent / f"{basename}.py.v.md"
-        if target.resolve().parent != folder or not target.is_file():
-            raise VerificationError(
-                f"Could not resolve local interface {reference.interface!r}.",
-                stage="dependencies",
-                line=reference.line,
-            )
-        interface, markdown = read_interface(target, reference.interface, reference.line)
-        interface = effective_document(target, interface)
-        if caps - declared_capabilities(interface):
-            raise VerificationError(
-                "Implementation permissions exceed the interface ceiling.",
-                stage="capabilities",
-                line=reference.line,
-            )
-        interfaces.append(
-            Interface(
-                interface.name,
-                target,
-                interface_methods(target, interface, markdown),
-                constants_for(interface),
-            )
-        )
-    return interfaces
-
-
-def read_interface(path: Path, name: str, line: int) -> tuple[SpecDocument, MarkdownAdapter]:
-    adapted, markdown = adapt(path.read_text(encoding="utf-8"))
-    parsed = parse_document(adapted, spec_path=str(path))
-    doc = parsed.spec
-    if doc is None or doc.document_kind != "interface":
-        raise VerificationError(
-            f"{name!r} does not resolve to a valid interface.", stage="dependencies", line=line
-        )
-    if doc.name != name:
-        raise VerificationError(
-            f"Interface document ID {doc.name!r} does not match {name!r}.",
-            stage="dependencies",
-            line=line,
-        )
-    return doc, markdown
-
-
-def interface_methods(
-    path: Path, document: SpecDocument, markdown: MarkdownAdapter
-) -> list[FunctionSpec]:
+def compile_interface(
+    path: Path,
+    document: SpecDocument,
+    markdown: MarkdownAdapter,
+    records: Records,
+    *,
+    target: NamedType | None = None,
+) -> Interface:
+    if markdown.sequences or markdown.state_machines:
+        raise VerificationError("An interface cannot declare executable diagrams.", stage="parse")
     if path.with_name(path.name.removesuffix(".v.md")).exists():
         raise VerificationError(
             "An interface spec cannot have a paired Python artifact.", stage="export"
         )
     specs = functions_in(document, markdown)
-    check_interface_contracts(specs, constants_for(document))
-    return specs
+    constants = constants_for(document)
+    model = record_model(document, records, constants)
+    check_interface_contracts(specs, constants, model)
+    capabilities = declared_capabilities(document)
+    for spec in specs:
+        verify_function_profile(spec, capabilities)
+    return Interface(document.name, path, specs, constants, target, model)
 
 
-def check_interface_contracts(specs: list[FunctionSpec], constants: dict[str, Value]) -> None:
+def check_interface_contracts(
+    specs: list[FunctionSpec], constants: dict[str, Value], model: RecordModel
+) -> None:
     for spec in specs:
         names = parameters(spec)
         result = Term(spec.signature.return_annotation, "interface_result")
-        build_proof(spec, names, [ReturnPath((), result)], constants)
+        for term in [*names.values(), result]:
+            check_named_type(term.sort, model.records, spec.function.line)
+        build_proof(spec, names, [ReturnPath((), result)], constants, records=model)
 
 
 def overlays_for(
@@ -105,20 +74,29 @@ def overlays_for(
 ) -> dict[str, Proof]:
     overlays = {}
     for interface in interfaces:
+        if interface.target is not None:
+            continue
         for method in interface.methods:
             if method.function.name != spec.function.name:
                 continue
-            overlay = build_proof(method, actual.names, paths, interface.constants)
+            overlay = build_proof(
+                method,
+                actual.names,
+                paths,
+                interface.constants,
+                records=interface.model,
+                host_terms=actual.host_terms,
+            )
             obligations = [
                 Obligation(
-                    actual.given,
+                    conjunction([integer_domains(actual), actual.given]),
                     method.function.line,
                     "Implementation strengthens interface preconditions.",
                 ),
                 *overlay.obligations,
             ]
-            overlays[f"{spec.function.name} refines {interface.name}"] = Proof(
-                overlay.names, overlay.given, obligations, str(interface.path)
+            overlays[f"{spec.function.name} refines {interface.name}"] = replace(
+                overlay, obligations=obligations, contract_file=str(interface.path)
             )
     return overlays
 
@@ -126,6 +104,8 @@ def overlays_for(
 def check_refinement_signatures(interfaces: list[Interface], specs: list[FunctionSpec]) -> None:
     exported = {spec.function.name: spec.signature for spec in specs}
     for interface in interfaces:
+        if interface.target is not None:
+            continue
         for method in interface.methods:
             name = method.function.name
             if exported.get(name) != method.signature:
@@ -133,3 +113,27 @@ def check_refinement_signatures(interfaces: list[Interface], specs: list[Functio
                     f"Signature for {name!r} differs from interface {interface.name!r}.",
                     stage="export",
                 )
+
+
+def bound_exports(exports: dict[str, Callee], interface: Interface) -> dict[str, Callee]:
+    constrained = {}
+    for method in interface.methods:
+        callee = exports.get(method.function.name)
+        if callee is None:
+            continue
+        names = {
+            **{name: literal(value) for name, value in interface.constants.items()},
+            **callee.parameters,
+        }
+        given, checks = preconditions(method, names, interface.model)
+        domain = integer_domains(
+            Proof(callee.parameters, given, [], overflow=method.overflow, records=interface.model)
+        )
+        condition = conjunction([callee.precondition, domain, given])
+        requirements = tuple(
+            Requirement(check.postcondition.smt, check.message, check.line) for check in checks
+        )
+        constrained[method.function.name] = replace(
+            callee, precondition=replace(condition, checks=condition.checks + requirements)
+        )
+    return constrained

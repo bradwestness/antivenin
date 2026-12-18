@@ -4,13 +4,16 @@ import ast
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from inspect import Signature
-from types import CodeType
 from typing import TypeVar
 
+from .arithmetic import at_boundary, negative, operate
 from .errors import VerificationError
+from .indexed import indexed
+from .invariants import RecordModel
 from .logic import (
     Term,
     binary,
+    buffer_term,
     conditional,
     conjunction,
     is_none,
@@ -20,81 +23,32 @@ from .logic import (
     sequence_call,
     unary,
 )
+from .modular import Callee
+from .native_sequences import METHODS, lower_method
+from .ports import lower_port_call
+from .python_module import without_docstring
+from .records import Enumeration, Record, Records, VariantUnion, compare, field_access
+from .safety import Requirement, under
 from .signature import ports_for
-from .value_types import OPTIONALS, SCALARS, Port, accepts
+from .value_types import SCALARS, NamedType, OptionalType, Port, accepts, payload_type
 
-ARITHMETIC = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*"}
+ARITHMETIC = {
+    ast.Add: "+",
+    ast.Sub: "-",
+    ast.Mult: "*",
+    ast.FloorDiv: "//",
+    ast.Div: "true_divide",
+    ast.Mod: "%",
+    ast.BitAnd: "&",
+    ast.BitOr: "|",
+    ast.BitXor: "^",
+    ast.LShift: "<<",
+    ast.RShift: ">>",
+}
 COMPARISON = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
 MAX_PATHS = 256
 MAX_HELPER_CALLS = 256
 T = TypeVar("T")
-
-
-def callable_import(node: ast.stmt) -> bool:
-    return (
-        isinstance(node, ast.ImportFrom)
-        and node.module == "collections.abc"
-        and node.level == 0
-        and len(node.names) == 1
-        and node.names[0].name == "Callable"
-        and node.names[0].asname is None
-    )
-
-
-def module_functions(body: list[ast.stmt]) -> dict[str, ast.FunctionDef]:
-    functions = {}
-    for node in body:
-        if not isinstance(node, ast.FunctionDef):
-            raise VerificationError(
-                "Verified modules allow a docstring, the Callable import, and plain function definitions.",
-                stage="capabilities",
-                line=node.lineno,
-            )
-        if node.decorator_list or getattr(node, "type_params", ()):
-            raise VerificationError(
-                "Decorated or generic functions are outside the draft profile.",
-                stage="capabilities",
-                line=node.lineno,
-            )
-        if node.name in functions or node.name in {*SCALARS, "len", "Callable", "__builtins__"}:
-            raise VerificationError(
-                f"Duplicate or reserved definition {node.name!r}.", line=node.lineno
-            )
-        functions[node.name] = node
-    return functions
-
-
-def without_docstring(body: list[ast.stmt]) -> list[ast.stmt]:
-    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
-        if isinstance(body[0].value.value, str):
-            return body[1:]
-    return body
-
-
-def parse_python(source: bytes, file: str) -> tuple[dict[str, ast.FunctionDef], CodeType]:
-    try:
-        module = ast.parse(source, filename=file)
-        body = without_docstring(module.body)
-        imported = bool(body and callable_import(body[0]))
-        if imported:
-            typing_import = body[0]
-            body = body[1:]
-            module.body.remove(typing_import)
-        functions = module_functions(body)
-        if not imported and any(
-            isinstance(node, ast.Name) and node.id == "Callable"
-            for fn in functions.values()
-            for argument in fn.args.kwonlyargs
-            if argument.annotation is not None
-            for node in ast.walk(argument.annotation)
-        ):
-            raise VerificationError(
-                "Capability ports require 'from collections.abc import Callable'."
-            )
-        code = compile(module, file, "exec", dont_inherit=True)
-    except SyntaxError as error:
-        raise VerificationError(error.msg, line=error.lineno) from error
-    return functions, code
 
 
 def call_arguments(
@@ -144,7 +98,7 @@ def narrowed(test: ast.expr, names: dict[str, Term]) -> tuple[dict[str, Term], d
             if (
                 isinstance(target, ast.Name)
                 and target.id in names
-                and names[target.id].sort in OPTIONALS
+                and payload_type(names[target.id].sort) is not None
             ):
                 absent = {**names, target.id: literal(None)}
                 active = {**names, target.id: present(names[target.id])}
@@ -177,7 +131,21 @@ class ReturnPath:
 @dataclass
 class Helpers:
     functions: dict[str, Function]
+    overflow: str = "unbounded"
+    model: RecordModel | None = None
+    imports: dict[str, dict[str, Callee]] = field(default_factory=dict)
     uses: int = field(default=0, init=False)
+    host_terms: dict[str, Term] = field(default_factory=dict, init=False)
+
+    @property
+    def records(self) -> Records:
+        return {} if self.model is None else self.model.records
+
+    def boundary(self, term: Term, kind, line: int) -> Term:
+        definition = self.records.get(kind)
+        if isinstance(definition, VariantUnion):
+            term = definition.wrap(term)
+        return at_boundary(term, kind, self.overflow, line)
 
     def inline(
         self,
@@ -200,18 +168,32 @@ class Helpers:
         except TypeError as error:
             raise VerificationError(f"Invalid call to {name!r}: {error}", line=line) from error
         names = {}
+        checks = [check for term in (*args, *kwargs.values()) for check in term.checks]
         for param in function.signature.parameters.values():
             actual = (
                 bound.arguments[param.name]
                 if param.name in bound.arguments
                 else literal(param.default)
             )
-            names[param.name] = require(actual, param.annotation, line)
-        paths = Body(function, self, (*active, name)).lower(names)
+            if isinstance(param.annotation, Port):
+                if actual.sort is not param.annotation:
+                    raise VerificationError(
+                        f"Call to {name!r} requires the matching {param.name!r} port.",
+                        stage="capabilities",
+                        line=line,
+                    )
+                continue
+            value = self.boundary(actual.without_checks(), param.annotation, line)
+            checks.extend(value.checks)
+            if self.model is not None and isinstance(value.sort, (NamedType, OptionalType)):
+                checks.extend(self.model.constraints(value, line))
+            names[param.name] = value.without_checks()
+        body = Body(function, self, (*active, name))
+        paths = body.lower(names)
         result = paths[-1].value
         for path in reversed(paths[:-1]):
             result = conditional(conjunction(list(path.guards)), path.value, result, line)
-        return result
+        return Term(result.sort, result.smt, (*checks, *body.checks, *result.checks))
 
 
 class Body:
@@ -223,6 +205,7 @@ class Body:
         self.active = active
         self.native = native
         self.returns: list[ReturnPath] = []
+        self.checks: list[Requirement] = []
         self.assignments = {
             node.id
             for node in ast.walk(function.node)
@@ -263,24 +246,30 @@ class Body:
     def step(self, statement: ast.stmt, state: PathState) -> list[PathState]:
         match statement:
             case ast.Assign(targets=[ast.Name(id=name)], value=value):
-                updated = {**state.names, name: self.expression(value, state.names)}
+                term = self.observe(self.expression(value, state.names), state)
+                updated = {**state.names, name: term}
                 return [PathState(updated, state.guards)]
             case ast.If(test=test, body=yes, orelse=no):
-                condition = require(self.expression(test, state.names), bool, test.lineno)
+                condition = self.observe(
+                    require(self.expression(test, state.names), bool, test.lineno), state
+                )
                 yes_names, no_names = narrowed(test, state.names)
                 positive = PathState(yes_names, (*state.guards, condition))
                 negative = PathState(no_names, (*state.guards, unary("not", condition)))
                 return self.block(yes, [positive]) + self.block(no, [negative])
             case ast.Return(value=value):
                 term = literal(None) if value is None else self.expression(value, state.names)
-                term = require(term, self.function.signature.return_annotation, statement.lineno)
+                term = self.helpers.boundary(
+                    term, self.function.signature.return_annotation, statement.lineno
+                )
+                term = self.observe(term, state)
                 self.returns.append(ReturnPath(state.guards, term))
                 return []
             case ast.Expr(value=ast.Call() as call):
-                self.call(call, state.names)
+                self.observe(self.call(call, state.names), state)
                 return [state]
             case ast.Assert(test=test, msg=None) if self.native:
-                require(self.expression(test, state.names), bool, test.lineno)
+                self.observe(require(self.expression(test, state.names), bool, test.lineno), state)
                 return [state]
             case ast.Pass():
                 return [state]
@@ -291,6 +280,12 @@ class Body:
                     line=statement.lineno,
                 )
 
+    def observe(self, term: Term, state: PathState) -> Term:
+        if term.checks:
+            self.checks.extend(under(term.checks, conjunction(list(state.guards)).smt))
+            return term.without_checks()
+        return term
+
     def expression(self, node: ast.expr, names: dict[str, Term]) -> Term:
         if isinstance(node, ast.Call):
             return self.call(node, names)
@@ -298,12 +293,21 @@ class Body:
             case ast.UnaryOp(op=ast.Not(), operand=value):
                 return unary("not", self.expression(value, names), node.lineno)
             case ast.UnaryOp(op=ast.USub(), operand=value):
-                return unary("-", self.expression(value, names), node.lineno)
+                return negative(self.expression(value, names), self.helpers.overflow, node.lineno)
+            case ast.UnaryOp(op=ast.Invert(), operand=value):
+                return operate(
+                    "-",
+                    literal(-1),
+                    self.expression(value, names),
+                    self.helpers.overflow,
+                    node.lineno,
+                )
             case ast.BinOp(op=operator, left=left, right=right) if type(operator) in ARITHMETIC:
-                return binary(
+                return operate(
                     ARITHMETIC[type(operator)],
                     self.expression(left, names),
                     self.expression(right, names),
+                    self.helpers.overflow,
                     node.lineno,
                 )
             case ast.BoolOp(op=operator, values=values):
@@ -321,6 +325,22 @@ class Body:
                     node.lineno,
                 )
             case _:
+                return self.collection_expression(node, names)
+
+    def collection_expression(self, node: ast.expr, names: dict[str, Term]) -> Term:
+        match node:
+            case ast.Attribute(value=value, attr=name):
+                return self.attribute(value, name, names, node.lineno)
+            case ast.List(elts=elements):
+                return buffer_term([self.expression(element, names) for element in elements])
+            case ast.Subscript(value=value, slice=index):
+                return indexed(
+                    self.expression(value, names),
+                    self.expression(index, names),
+                    node.lineno,
+                    native=True,
+                )
+            case _:
                 return atom(node, names)
 
     def boolean_chain(self, operator: str, values: list[ast.expr], names: dict[str, Term]) -> Term:
@@ -336,6 +356,13 @@ class Body:
                 if target is not None:
                     term = is_none(self.expression(target, names))
                     return unary("not", term) if isinstance(op, ast.IsNot) else term
+            case ast.Compare(left=left, ops=[(ast.In() | ast.NotIn()) as op], comparators=[right]):
+                term = sequence_call(
+                    "contains",
+                    [self.expression(right, names), self.expression(left, names)],
+                    node.lineno,
+                )
+                return unary("not", term) if isinstance(op, ast.NotIn) else term
         left = self.expression(node.left, names)
         comparisons = []
         for operator, right_expr in zip(node.ops, node.comparators, strict=True):
@@ -344,13 +371,22 @@ class Body:
                     f"Unsupported Python comparison {type(operator).__name__}.", line=node.lineno
                 )
             right = self.expression(right_expr, names)
-            comparisons.append(binary(COMPARISON[type(operator)], left, right, node.lineno))
+            comparisons.append(
+                compare(
+                    self.helpers.records,
+                    COMPARISON[type(operator)],
+                    left,
+                    right,
+                    node.lineno,
+                    native=True,
+                )
+            )
             left = right
         return conjunction(comparisons)
 
     def call(self, node: ast.Call, names: dict[str, Term]) -> Term:
-        if isinstance(node.func, ast.Attribute) and node.func.attr in {"startswith", "endswith"}:
-            return self.sequence_method(node, names)
+        if isinstance(node.func, ast.Attribute):
+            return self.attribute_call(node, names)
         if not isinstance(node.func, ast.Name):
             raise VerificationError(
                 "Expected a direct call to a private helper or capability port.",
@@ -358,35 +394,93 @@ class Body:
                 line=node.lineno,
             )
         name = node.func.id
-        args, kwargs = call_arguments(node, lambda value: self.expression(value, names))
+        helper = name in self.helpers.functions and name not in self.locals
+        args, kwargs = call_arguments(
+            node,
+            lambda value: (
+                self.linked_argument(value, names) if helper else self.expression(value, names)
+            ),
+        )
         if name == "len" and name not in self.locals and not kwargs:
             return sequence_call(name, args, node.lineno)
         if name in self.ports:
-            return check_port_call(self.ports[name], args, kwargs, node.lineno)
-        if name in self.helpers.functions and name not in self.locals:
+            return lower_port_call(
+                self.ports[name],
+                args,
+                kwargs,
+                node.lineno,
+                self.helpers.overflow,
+                self.helpers.host_terms,
+            )
+        if helper:
             return self.helpers.inline(name, args, kwargs, self.active, node.lineno)
+        if (
+            isinstance(record := self.helpers.records.get(NamedType(name)), Record)
+            and name not in self.locals
+        ):
+            return record.construct(args, kwargs, self.helpers.overflow, node.lineno)
         raise VerificationError(
             f"Call to {name!r} is not a private helper or capability port.",
             stage="capabilities",
             line=node.lineno,
         )
 
-    def sequence_method(self, node: ast.Call, names: dict[str, Term]) -> Term:
+    def linked_argument(self, node: ast.expr, names: dict[str, Term]) -> Term:
+        if isinstance(node, ast.Name) and node.id in self.ports:
+            return Term(self.ports[node.id], "")
+        return self.expression(node, names)
+
+    def attribute_call(self, node: ast.Call, names: dict[str, Term]) -> Term:
         attr = node.func
         assert isinstance(attr, ast.Attribute)
-        if node.keywords or len(node.args) != 1:
+        if isinstance(attr.value, ast.Name) and attr.value.id not in self.locals:
+            exports = self.helpers.imports.get(attr.value.id)
+            if exports is not None:
+                if attr.attr not in exports:
+                    raise VerificationError(
+                        f"Unverified dependency export {attr.value.id}.{attr.attr}.",
+                        stage="dependencies",
+                        line=node.lineno,
+                    )
+                args, kwargs = call_arguments(
+                    node, lambda value: self.linked_argument(value, names)
+                )
+                export = exports[attr.attr]
+                export.in_schema(self.helpers.records, node.lineno)
+                return export.apply(args, kwargs, self.helpers.host_terms, node.lineno)
+        receiver = self.expression(attr.value, names)
+        if isinstance(receiver.sort, NamedType):
+            if member := self.member_call(node, receiver, names):
+                return member
+        if attr.attr in METHODS:
+            args, kwargs = call_arguments(node, lambda value: self.expression(value, names))
+            return lower_method(attr.attr, receiver, args, kwargs, node.lineno)
+        raise VerificationError(
+            "Unsupported Python method call.", stage="capabilities", line=node.lineno
+        )
+
+    def member_call(self, node: ast.Call, receiver: Term, names: dict[str, Term]) -> Term | None:
+        method = f"{receiver.sort.name}.{node.func.attr}"
+        if method in self.helpers.functions:
+            args, kwargs = call_arguments(node, lambda value: self.linked_argument(value, names))
+            return self.helpers.inline(method, [receiver, *args], kwargs, self.active, node.lineno)
+        linked = [exports[method] for exports in self.helpers.imports.values() if method in exports]
+        if not linked:
+            return None
+        if len(linked) > 1:
             raise VerificationError(
-                "Sequence predicates take a single positional argument.", line=node.lineno
+                "The receiver method has ambiguous bindings.",
+                stage="dependencies",
+                line=node.lineno,
             )
-        operator = "starts_with" if attr.attr == "startswith" else "ends_with"
-        args = [self.expression(attr.value, names), self.expression(node.args[0], names)]
-        return sequence_call(operator, args, node.lineno)
+        callee = linked[0]
+        callee.in_schema(self.helpers.records, node.lineno)
+        args, kwargs = call_arguments(node, lambda value: self.linked_argument(value, names))
+        return callee.apply([receiver, *args], kwargs, self.helpers.host_terms, node.lineno)
 
-
-def check_port_call(port: Port, args: list[Term], kwargs: dict[str, Term], line: int) -> Term:
-    if kwargs or len(args) != len(port.inputs):
-        raise VerificationError(f"Invalid call to capability port {port.parameter!r}.", line=line)
-    for arg, kind in zip(args, port.inputs, strict=True):
-        require(arg, kind, line)
-    # Capability-bearing functions run scenarios and never send these terms to a solver.
-    return Term(port.returns, f"capability_{port.parameter}_{line}")
+    def attribute(self, value: ast.expr, name: str, names: dict[str, Term], line: int) -> Term:
+        if isinstance(value, ast.Name) and value.id not in self.locals:
+            definition = self.helpers.records.get(NamedType(value.id))
+            if isinstance(definition, Enumeration):
+                return definition.member(name, line)
+        return field_access(self.helpers.records, self.expression(value, names), name, line)

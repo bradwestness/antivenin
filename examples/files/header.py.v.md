@@ -16,3 +16,17 @@ Check that a payload starts with the expected byte signature.
 #### Case: empty payload
 - `payload`: `@file("fixtures/empty.bin")`
 - `returns`: `false`
+
+#### Case: Markdown fence preserves the raw bytes
+- `payload`:
+```text
+VM header
+with a second line
+```
+- `returns`: `true`
+
+#### Case: empty fence
+- `payload`:
+```text
+```
+- `returns`: `false`

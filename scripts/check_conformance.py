@@ -1,4 +1,4 @@
-"""Check the pinned Core corpus and, when available, Python runtime vectors."""
+"""Check the pinned Core corpus and execute Python conformance fixtures."""
 
 import argparse
 import json
@@ -7,16 +7,10 @@ from pathlib import Path
 from verifiedmark import __version__ as core_version
 from verifiedmark import parse_document, validate_report
 
-from antivenin.verification import run
+from antivenin import CORE_CONFORMANCE
+from antivenin.verification import parse_spec_file, run
 
 RELEASE = "0.2.0"
-REMAINING = (
-    "Fixed-width arithmetic, floating-point and structured values, and structural invariants",
-    "Topology, full behavioral composition, bindings, and attested federation",
-    "Remaining standard fuzz generators, state machines, and interaction sequences",
-    "Remaining host capabilities, portable scenario assertions, and simulation fault extensions",
-    "Full native test and diagnostic pipeline conformance",
-)
 
 
 def check_core_corpus(root: Path) -> tuple[int, list[str]]:
@@ -30,7 +24,8 @@ def check_core_corpus(root: Path) -> tuple[int, list[str]]:
         for path in cases:
             count += 1
             document = parse_document(path.read_text(encoding="utf-8"), profile="core")
-            if document.passed != valid:
+            parsed, diagnostics, _ = parse_spec_file(path)
+            if document.passed != valid or (parsed is not None and not diagnostics) != valid:
                 errors.append(f"Core structural verdict differed for {path.name}.")
     reports = sorted((corpus / "reports").glob("*.json"))
     if not reports:
@@ -67,6 +62,17 @@ def check_python_vectors(root: Path, z3: str) -> tuple[int, list[str]]:
     return len(manifest["fixtures"]), errors
 
 
+def check_local_corpus(z3: str) -> tuple[int, list[str]]:
+    directory = Path(__file__).resolve().parents[1] / "conformance"
+    report = run([directory], proof=True, z3=z3)
+    errors = list(validate_report(report))
+    if report["extensions"]["core_conformance"] != CORE_CONFORMANCE:
+        errors.append("Local report conformance status disagrees with the configured verifier.")
+    if not report["passed"]:
+        errors.extend(str(diagnostic) for diagnostic in report["diagnostics"])
+    return report["summary"]["specs_checked"], errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("verifiedmark", type=Path)
@@ -85,18 +91,20 @@ def main() -> int:
     vectors_root = args.python_vectors or args.verifiedmark
     python, vector_errors = check_python_vectors(vectors_root, args.z3)
     errors.extend(vector_errors)
+    local, local_errors = check_local_corpus(args.z3)
+    errors.extend(local_errors)
     if args.python_vectors and not python:
         errors.append(f"No Python verdict manifest under {vectors_root}.")
     result = {
         "reference_release": RELEASE,
         "core_structural_cases_checked": core,
         "python_runtime_cases_checked": python,
+        "antivenin_conformance_specs_checked": local,
         "fixture_errors": errors,
-        "core_conformance": "partial" if REMAINING else "complete",
-        "remaining_requirements": REMAINING,
+        "core_conformance": CORE_CONFORMANCE,
     }
     print(json.dumps(result, indent=2))
-    return int(bool(errors or (args.require_full and REMAINING)))
+    return int(bool(errors or (args.require_full and CORE_CONFORMANCE != "complete")))
 
 
 if __name__ == "__main__":

@@ -55,7 +55,7 @@ class VerificationTests(unittest.TestCase):
         variants = [
             REFUND_SOURCE.replace("refunded_cents: int = 0", "refunded_cents: int = 1"),
             REFUND_SOURCE.replace(", *,", ","),
-            REFUND_SOURCE.replace("captured_cents: int", "capture_cents: int"),
+            REFUND_SOURCE.replace("captured_cents", "capture_cents"),
         ]
         for changed in variants:
             with self.subTest(source=changed):
@@ -63,6 +63,34 @@ class VerificationTests(unittest.TestCase):
                 report = self.run_pair()
                 self.assertEqual(report["stage"], "export")
                 self.assertFalse(report["passed"])
+
+    def test_static_error_precedes_export_drift(self):
+        self.write_pair(source=REFUND_SOURCE.replace("captured_cents: int", "capture_cents: int"))
+        self.assertEqual(self.run_pair()["stage"], "check")
+
+    def test_capability_error_precedes_missing_export(self):
+        self.write_pair(source="def surprise() -> int:\n    return open('secret')\n")
+        self.assertEqual(self.run_pair()["stage"], "capabilities")
+
+    def test_rejects_invalid_module_name_and_malformed_permissions(self):
+        for spec in (
+            REFUND_SPEC.replace("# shop/refunds", "# !shop/refunds"),
+            REFUND_SPEC.replace("- Only:", "- Only"),
+        ):
+            with self.subTest(title=spec.splitlines()[0]):
+                self.write_pair(spec=spec)
+                self.assertEqual(self.run_pair()["stage"], "parse")
+
+    def test_out_of_range_simulation_seed_is_a_parse_diagnostic(self):
+        self.write_pair(
+            spec=REFUND_SPEC
+            + "\n#### Simulate (1 seeds, seed_start: "
+            + "9" * 5000
+            + ")\n- `true`\n"
+        )
+        [issue] = self.run_pair()["diagnostics"]
+        self.assertEqual(issue["stage"], "parse")
+        self.assertIn("outside its specified range", issue["message"])
 
     def test_invalid_default_type_is_rejected(self):
         self.write_pair(
@@ -92,12 +120,14 @@ class VerificationTests(unittest.TestCase):
 
     def test_unknown_and_unmodeled_constructs_fail_closed(self):
         variants = [
-            REFUND_SPEC.replace("## Behavior", "## Invariants\n\n## Behavior"),
+            REFUND_SPEC.replace(
+                "## Behavior", "## Invariants\n- `UnknownRecord`: `true`\n\n## Behavior"
+            ),
             REFUND_SPEC.replace("- Given `0 <=", "- Given 0 <=").replace(
                 "captured_cents`\n- Returns", "captured_cents\n- Returns"
             ),
             REFUND_SPEC.replace("result == (", "result == (len(x) == 0 or "),
-            REFUND_SPEC.replace("## Behavior", "## Limits\n- Overflow: checked\n\n## Behavior"),
+            REFUND_SPEC.replace("## Behavior", "## Limits\n- Overflow: invalid\n\n## Behavior"),
             REFUND_SPEC.replace("- Returns", "#### Scenario: unsupported\n- Returns"),
             REFUND_SPEC + "\n| amount_cents | captured_cents | refunded_cents | returns |\n",
         ]
