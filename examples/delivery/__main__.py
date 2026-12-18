@@ -97,12 +97,17 @@ def send(spool: Path, database: Path, key: str, endpoint: SplitResult) -> tuple[
         def mark_sent(event: str, value: bytes) -> None:
             connection.execute("INSERT INTO receipts VALUES (?, ?, ?)", (url, event, value))
 
+        def read_spooled_file(path: str) -> bytes | None:
+            if path != "event":
+                raise ValueError("the delivery filesystem exposes only the selected event")
+            return read_event(spool, key)
+
         status = deliver(
             key,
             url,
             db_get=receipt,
             db_put=mark_sent,
-            fs_read=lambda event: read_event(spool, event),
+            fs_read=read_spooled_file,
             http_request=transport.request,
             http_status=transport.status,
             write_stdout=audit.append,

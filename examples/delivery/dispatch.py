@@ -16,7 +16,7 @@ def deliver(
 ) -> str:
     if db_get(key) is not None:
         return "already_sent"
-    payload = fs_read(key)
+    payload = fs_read("event")
     if payload is None:
         return "missing"
     if http_request("POST", url, payload) is None:

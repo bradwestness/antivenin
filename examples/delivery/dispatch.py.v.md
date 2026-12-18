@@ -1,7 +1,8 @@
 # delivery/dispatch
 
 Attempt delivery of a spooled event. The receipt store records successful
-deliveries by event ID. The filesystem port reads from the spool by ID.
+deliveries by event ID. For each attempt the filesystem port exposes
+the selected spool entry at the virtual path `event`.
 
 ## Behavior
 
@@ -12,13 +13,13 @@ deliveries by event ID. The filesystem port reads from the spool by ID.
 
 #### Scenario: accepted event leaves a receipt and its next attempt skips delivery
 
-- Given `fs["order7"] = "order placed"`
+- Given `fs["event"] = "order placed"`
 - Given `db["order7"] is absent`
 - Given `http POST "https://hooks.test/events" -> 202 ""`
 - When `deliver("order7", "https://hooks.test/events")`
 - Then `returns == "delivered"`
 - Then `db["order7"] == "sent"`
-- Then `fs["order7"] == "order placed"`
+- Then `fs["event"] == "order placed"`
 - Then `http POST "https://hooks.test/events" was called with "order placed"`
 - Then `stdout == "delivered\n"`
 - When `deliver("order7", "https://hooks.test/events")`
@@ -28,14 +29,14 @@ deliveries by event ID. The filesystem port reads from the spool by ID.
 #### Scenario: an existing receipt skips the HTTP call
 
 - Given `db["order7"] = "sent"`
-- Given `fs["order7"] = "order placed"`
+- Given `fs["event"] = "order placed"`
 - When `deliver("order7", "https://hooks.test/events")`
 - Then `returns == "already_sent"`
 - Then `http POST "https://hooks.test/events" was not called`
 
 #### Scenario: missing event leaves the receipt store unchanged
 
-- Given `fs["order7"] is absent`
+- Given `fs["event"] is absent`
 - When `deliver("order7", "https://hooks.test/events")`
 - Then `returns == "missing"`
 - Then `db["order7"] is absent`
@@ -43,17 +44,17 @@ deliveries by event ID. The filesystem port reads from the spool by ID.
 
 #### Scenario: timeout keeps the payload available for retry
 
-- Given `fs["order7"] = "order placed"`
+- Given `fs["event"] = "order placed"`
 - Given `http POST "https://hooks.test/events" -> timeout`
 - When `deliver("order7", "https://hooks.test/events")`
 - Then `returns == "retry"`
 - Then `db["order7"] is absent`
-- Then `fs["order7"] == "order placed"`
+- Then `fs["event"] == "order placed"`
 - Then `http POST "https://hooks.test/events" was called`
 
 #### Scenario: rate limiting leaves the event pending
 
-- Given `fs["order7"] = "order placed"`
+- Given `fs["event"] = "order placed"`
 - Given `http POST "https://hooks.test/events" -> 429 ""`
 - When `deliver("order7", "https://hooks.test/events")`
 - Then `returns == "retry"`
@@ -61,7 +62,7 @@ deliveries by event ID. The filesystem port reads from the spool by ID.
 
 #### Scenario: client rejection leaves the event for inspection
 
-- Given `fs["order7"] = "order placed"`
+- Given `fs["event"] = "order placed"`
 - Given `http POST "https://hooks.test/events" -> 422 ""`
 - When `deliver("order7", "https://hooks.test/events")`
 - Then `returns == "rejected"`
@@ -70,6 +71,6 @@ deliveries by event ID. The filesystem port reads from the spool by ID.
 
 #### Simulate (3 seeds, seed_start: 7)
 
-- Given `fs["order7"] = "order placed"`
+- Given `fs["event"] = "order placed"`
 - Given `http POST "https://hooks.test/events" -> 204 ""`
 - `deliver("order7", "https://hooks.test/events") == "delivered"`

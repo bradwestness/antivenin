@@ -13,7 +13,10 @@ Shipped items move to [CHANGELOG.md](CHANGELOG.md).
 
 ## Next
 
-No items queued.
+- Make virtual path proofs practical for alphanumeric IDs on supported Z3
+  versions. Passing `key` directly to `fs_read(key)` in the delivery policy
+  with `1 <= len(key) <= 64 and is_ascii_alphanumeric(key)` times out at
+  `proof` on Z3 4.13.3. The expected verdict is `ok`.
 
 ## Later
 

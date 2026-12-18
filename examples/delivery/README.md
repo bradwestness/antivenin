@@ -22,7 +22,8 @@ key to deduplicate a POST if delivery succeeds and its response is lost.
 
 The dispatch proof constrains the return value to the supported outcomes.
 Virtual scenarios check the HTTP request body, filesystem payload, receipt
-store, and captured stdout. Simulation replays an accepted delivery. Native
+store, and captured stdout. Each dispatch sees its selected spool entry as
+the virtual file `event`. Simulation replays an accepted delivery. Native
 tests run the CLI against a loopback HTTP server and verify what SQLite records
 after rejection, retry, acceptance, and a duplicate attempt.
 [Dispatch contract](dispatch.py.v.md) · [Loopback test](test_delivery.py)
