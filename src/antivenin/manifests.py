@@ -6,9 +6,9 @@ from pathlib import Path
 
 from verifiedmark import SpecDocument, SpecPermissions, parse_document
 
-from .arithmetic import narrower_overflow
 from .document import MarkdownAdapter, adapt
 from .errors import VerificationError
+from .overflow_policy import narrower_overflow
 
 MANIFEST = "_package.py.v.md"
 

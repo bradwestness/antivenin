@@ -94,7 +94,7 @@ uv run python scripts/check_file_sizes.py
 uv run ruff format --check
 uv run ruff check
 uv run pytest -q
-uv run antivenin verify examples --json
+uv run antivenin verify --check-pairs src/antivenin examples conformance --json
 uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.2.0 --python-vectors /path/to/verifiedmark-v0.2.1
 uv run --group polls python examples/django-polls/manage.py makemigrations --check --dry-run
 uv run --group polls python examples/django-polls/manage.py test polls --noinput
