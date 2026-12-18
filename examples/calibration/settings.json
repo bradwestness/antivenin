@@ -1,0 +1,4 @@
+{
+  "north": {"offset": 0.25, "lower": 1.0, "upper": 2.0},
+  "south": {"offset": -0.5, "lower": 0.0, "upper": 1.0}
+}

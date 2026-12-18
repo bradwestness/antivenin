@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add CSV calibration, webhook delivery, and transit fare capping examples to
+  exercise binary64 and optional inputs, virtual ports and replay, and checked
+  arithmetic with interface bindings.
 - Verify Antivenin's overflow-limit policy in CI and run its Markdown examples
   with pytest.
 

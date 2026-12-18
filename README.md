@@ -51,6 +51,12 @@ uv run pytest
   the contents of an adjacent binary file.
 - [Binary telemetry](examples/telemetry/README.md) streams a batch of sensor
   readings through a verified frame decoder and reports duplicates and malformed data.
+- [CSV calibration](examples/calibration/README.md) verifies binary64 conversion
+  and classifies optional sensor readings against channel-specific bands.
+- [Webhook delivery](examples/delivery/README.md) exercises virtual HTTP, files,
+  receipts, and stdout with executable scenarios and deterministic replay.
+- [Transit fare capping](examples/transit_fares/README.md) proves capped fares
+  with checked arithmetic, a tariff interface binding, and a closed dependency graph.
 - [Quote interfaces](examples/interfaces/) proves a capped quote implementation
   against its own contract and the sibling interface's contract.
 
