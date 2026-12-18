@@ -194,7 +194,7 @@ class MarkdownAdapter:
             "topology",
         }:
             raise VerificationError(
-                f"Section {heading!r} is outside the draft Python profile.",
+                f"Section {heading!r} is unsupported by the Python profile.",
                 stage="parse",
                 line=line,
             )

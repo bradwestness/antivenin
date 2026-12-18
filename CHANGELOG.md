@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Recognize the released Python profile 0.1 and run its tagged verdict
+  vectors in CI alongside the frozen Core 0.2.0 corpus.
+
 ## 0.1.0
 
 - Ship on PyPI with the frozen VerifiedMark Core package as a dependency.

@@ -1,7 +1,7 @@
 # AGENTS.md · Antivenin
 
 Antivenin is a development tool for ordinary Python applications. It implements
-the draft `verifiedmark-python/0.1` profile on VerifiedMark Core 0.2, verifies
+the released `verifiedmark-python/0.1` profile on VerifiedMark Core 0.2, verifies
 contracts with Z3, and runs Markdown examples through the CLI and pytest.
 
 ## Repository layout
@@ -72,7 +72,7 @@ contracts with Z3, and runs Markdown examples through the CLI and pytest.
   the verifier rejects and check its reported stage or witness.
 - Include a brief dogfooding note in the delivery summary or PR. State what
   ran, what friction it exposed, and whether the issue belongs to Antivenin,
-  the draft Python profile, or VerifiedMark Core. Capture actionable unresolved
+  the Python profile, or VerifiedMark Core. Capture actionable unresolved
   gaps in `ROADMAP.md` with a minimal reproduction and the expected verdict.
 - Prepare portable conformance fixtures for upstream spec issues. Follow
   `../verifiedmark/VERSIONING.md` when proposing Core or profile changes and
@@ -95,7 +95,7 @@ uv run ruff format --check
 uv run ruff check
 uv run pytest -q
 uv run antivenin verify examples --json
-uv run python scripts/check_conformance.py ../verifiedmark
+uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.2.0 --python-vectors /path/to/verifiedmark-v0.2.1
 uv run --group polls python examples/django-polls/manage.py makemigrations --check --dry-run
 uv run --group polls python examples/django-polls/manage.py test polls --noinput
 ```

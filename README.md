@@ -107,10 +107,10 @@ deterministic edits per standalone pure module. The report counts killed and
 surviving mutants after filtering equivalents, with skipped and truncated
 counts under `extensions.measurements`.
 
-## Draft Python profile
+## Python profile
 
 Antivenin implements [VerifiedMark Core 0.2.0](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md)
-under the draft ID `verifiedmark-python/0.1`. It emits `verifiedmark-report/0.2`
+and the released [`verifiedmark-python/0.1` profile](https://github.com/bradwestness/verifiedmark/blob/v0.2.1/profiles/python.md). It emits `verifiedmark-report/0.2`
 with source locations and concrete inputs on refutation. Unsupported
 constructs are verification errors. See [Core conformance status and checks](CONFORMANCE.md).
 
@@ -141,7 +141,7 @@ constructs are verification errors. See [Core conformance status and checks](CON
   `returns` column. A blank input cell omits a defaulted argument. Scalar
   `Case` blocks, named scalar constants, typed text and binary file fixtures,
   and deterministic integer, bytes, ASCII, and buffer fuzz generators work.
-- Use isolated deterministic scenarios for functions with the draft clock,
+- Use isolated deterministic scenarios for functions with the clock,
   database, filesystem, HTTP, RNG, and stdout ports. Simulations sweep seeds and
   replay the first seed. Reports
   distinguish exercised scenarios from formal proofs. Standalone pure

@@ -47,5 +47,5 @@ pytest, add `-p antivenin.pytest_plugin` to `addopts` under
 `[tool.pytest.ini_options]` to collect Markdown example rows. Use
 `antivenin verify` to run both the proofs and examples.
 
-Antivenin implements the draft `verifiedmark-python/0.1` profile and a subset
-of VerifiedMark Core 0.2. See the [Core conformance status](https://github.com/bradwestness/antivenin/blob/main/CONFORMANCE.md).
+Antivenin implements the released `verifiedmark-python/0.1` profile and the
+mandatory VerifiedMark Core 0.2.0 rules. See the [Core conformance audit](https://github.com/bradwestness/antivenin/blob/main/CONFORMANCE.md).

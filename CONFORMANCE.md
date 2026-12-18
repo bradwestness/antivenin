@@ -1,25 +1,28 @@
 # VerifiedMark 0.2.0 conformance
 
-Antivenin implements the mandatory VerifiedMark Core 0.2.0 rules for the draft
-`verifiedmark-python/0.1` profile. Its CLI emits `verifiedmark-report/0.2` with
+Antivenin implements the mandatory VerifiedMark Core 0.2.0 rules for the released
+[`verifiedmark-python/0.1` profile](https://github.com/bradwestness/verifiedmark/blob/v0.2.1/profiles/python.md).
+Its CLI emits `verifiedmark-report/0.2` with
 `extensions.core_conformance = "complete"`. Coverage and mutation testing are
 optional Core features. [VerifiedMark Core 0.2.0](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md)
 
 ## Checks
 
 Run the release-pinned structural and report corpus against the reference parser.
-Use the draft Python vector checkout to check Antivenin's implementation verdicts.
+Use the released Python profile's verdict vectors to check Antivenin's
+implementation.
 
 ```bash
 uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.2.0
-uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.2.0 --python-vectors ../verifiedmark
+uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.2.0 --python-vectors /path/to/verifiedmark-v0.2.1
 uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.2.0 --require-full
 ```
 
 The audit checks the frozen Core document and report fixtures and runs the local
 Python conformance corpus. The second command also checks the verdict vectors
-from the draft profile. CI runs the audit with `--require-full` and a separate
-pin for the draft Python vectors on both supported Python matrix versions.
+from the released profile. CI runs the audit with `--require-full` on Python
+3.10 and 3.14, with separate tags for the frozen Core corpus and the Python
+verdict vectors.
 
 ## Executable coverage
 
@@ -34,10 +37,10 @@ pin for the draft Python vectors on both supported Python matrix versions.
 
 The frozen report and Markdown fixtures establish parser and schema parity.
 Executable fixtures exercise actual Python functions and checker behavior. The
-foreign import corpus includes an attestation produced by Plimsoll. The draft
+foreign import corpus includes an attestation produced by Plimsoll. The
 Python profile supports importing foreign specs with attestations. Executing an
 imported foreign function requires a profile ABI for that function.
 
-Verified source uses the typed Python subset described in the draft profile.
+Verified source uses the typed Python subset described in the profile.
 Unsupported Python constructs fail closed. The profile defines ordinary Python
 imports for verified local calls.
