@@ -1,3 +1,7 @@
 * text=auto
 *.sh text eol=lf
 *.ps1 text eol=lf
+
+# BEGIN Antivenin verified implementations
+"/examples/refunds/refund_limit.py" linguist-generated=true
+# END Antivenin verified implementations

@@ -10,6 +10,7 @@ from verifiedmark import Diagnostic, SpecDocument, SpecExpectFailure, build_repo
 from . import CORE_CONFORMANCE, PROFILE, __version__
 from .constants import constants_for
 from .dependencies import Dependencies, resolve
+from .discovery import discover, local_review_pair, missing_review_pair
 from .document import (
     MarkdownAdapter,
     adapt,
@@ -47,9 +48,6 @@ from .scenarios import Scenario, scenarios_for
 from .simulation import Simulation, simulations_for
 from .state_machine import StateMachine, compile_machine
 from .value_types import NamedType
-
-SUFFIX = ".py.v.md"
-IGNORED = {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", "build", "dist"}
 
 
 @dataclass(frozen=True)
@@ -101,28 +99,6 @@ class Counters:
     simulations: int = 0
     sequences: int = 0
     state_machines: int = 0
-
-
-def discover(paths: list[Path]) -> tuple[list[Path], list[Diagnostic]]:
-    found = set()
-    diagnostics = []
-    for path in paths:
-        if path.is_dir():
-            found.update(
-                candidate
-                for candidate in path.rglob(f"*{SUFFIX}")
-                if not IGNORED.intersection(candidate.relative_to(path).parts)
-                and candidate.is_file()
-            )
-        elif path.is_file() and path.name.endswith(SUFFIX):
-            found.add(path)
-        else:
-            diagnostics.append(
-                Diagnostic("tool", f"Expected a directory or a {SUFFIX} file.", spec=str(path))
-            )
-    if not found and not diagnostics:
-        diagnostics.append(Diagnostic("tool", f"No *{SUFFIX} specifications found."))
-    return sorted(found), diagnostics
 
 
 def check_module(path: Path) -> tuple[CheckedModule | None, list[Diagnostic]]:
@@ -427,17 +403,13 @@ def check_linked_module(target, graph: Dependencies) -> CheckedModule:
     return checked
 
 
-def scan(paths: list[Path], *, verify: bool = False) -> Scan:
-    specs, diagnostics = discover(paths)
+def scan(paths: list[Path], *, verify: bool = False, required_specs: tuple[Path, ...] = ()) -> Scan:
+    required = set(required_specs)
+    specs, diagnostics = discover(paths, required=required)
     checked = Scan(diagnostics=diagnostics, count=len(specs))
     parsed_specs = []
     for path in specs:
-        parsed, issues, expected = parse_spec_file(path)
-        if verify and len(issues) == 1 and expects_failure(expected, issues[0]):
-            checked.expected_failures += 1
-        else:
-            checked.diagnostics.extend(issues)
-        if parsed is not None:
+        if parsed := _parse_scan_spec(path, checked, verify=verify, required=path in required):
             parsed_specs.append(parsed)
     if checked.diagnostics:
         checked.diagnostics = earliest_diagnostics(checked.diagnostics)
@@ -454,8 +426,26 @@ def scan(paths: list[Path], *, verify: bool = False) -> Scan:
     return checked
 
 
-def run(paths: list[Path], *, proof: bool, z3: str = "z3") -> dict:
-    checked = scan(paths, verify=proof)
+def _parse_scan_spec(
+    path: Path, checked: Scan, *, verify: bool, required: bool
+) -> ParsedSpec | None:
+    if required and not local_review_pair(path):
+        checked.diagnostics.append(missing_review_pair(path))
+        return None
+    parsed, issues, expected = parse_spec_file(path)
+    if required and parsed is not None and parsed.document.document_kind != "behavior":
+        checked.diagnostics.append(missing_review_pair(path))
+    elif not required and verify and len(issues) == 1 and expects_failure(expected, issues[0]):
+        checked.expected_failures += 1
+    else:
+        checked.diagnostics.extend(issues)
+    return parsed
+
+
+def run(
+    paths: list[Path], *, proof: bool, z3: str = "z3", required_specs: tuple[Path, ...] = ()
+) -> dict:
+    checked = scan(paths, verify=proof, required_specs=required_specs)
     counters = Counters()
     if proof:
         run_pipeline(checked, z3, counters)

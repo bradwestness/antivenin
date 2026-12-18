@@ -5,6 +5,8 @@
 - Add the Antivenin CLI and experimental Python profile for pure typed functions.
 - Check Python signatures, prove Markdown contracts with Z3, and collect Markdown
   example rows in pytest.
+- Add `antivenin init` for editor nesting and optional GitHub diff collapsing,
+  plus `verify --check-pairs` to keep collapsed Python modules covered in CI.
 - Add a Django polls app and case study with a verified voting policy,
   authenticated voting, and database-enforced ballot uniqueness.
 

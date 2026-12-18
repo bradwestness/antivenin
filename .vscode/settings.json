@@ -1,0 +1,4 @@
+{
+  "explorer.fileNesting.enabled": true,
+  "explorer.fileNesting.patterns": {"*.py.v.md": "${capture}.py"}
+}

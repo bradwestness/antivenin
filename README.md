@@ -61,6 +61,22 @@ Run pytest on the directory containing the specs or include it in `testpaths`.
 Pytest executes the selected example rows. Run `antivenin verify` to prove the
 contracts and run the examples as a combined check.
 
+## Spec-first review
+
+In a Git repository, `antivenin init --vscode` nests paired Python modules
+under their specs in the VS Code Explorer. To collapse selected verified files
+in GitHub pull requests, give their paths explicitly:
+
+```bash
+uv run antivenin init --vscode --collapse-verified examples/refunds/refund_limit.py
+uv run antivenin verify --check-pairs examples --json
+```
+
+The initializer merges workspace settings and writes exact rules to a managed
+block in `.gitattributes`. Remove a rule from that block to expand the file by
+default again. `--check-pairs` checks Git's effective attributes and verifies
+the matching behavior specs, including pairs outside the requested paths.
+
 ## Draft Python profile
 
 Antivenin implements [VerifiedMark Core 0.2.0](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md)
