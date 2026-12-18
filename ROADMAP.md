@@ -5,23 +5,14 @@ Shipped items move to [CHANGELOG.md](CHANGELOG.md).
 
 ## Now
 
-- Add `antivenin init --vscode` to merge Explorer nesting into existing
-  workspace settings. Nest `module.py` under `module.py.v.md` while preserving
-  ordinary Python module paths.
-- Add opt-in `antivenin init --collapse-verified` to write exact
-  `linguist-generated` rules for selected verified modules. Keep application
-  adapters, tests, and database code visible in GitHub diffs.
-- Add a CI pairing check for every collapsed implementation. Require a matching
-  behavior spec and verify each pair. Give a clear failure if the spec is
-  removed, even when other specs in the repository still pass.
-
-## Next
-
 - Build and install the Antivenin wheel in a clean environment, then smoke-test
   the CLI and opt-in pytest collector. Add a solver check that reports the Z3
   executable and version.
 - Stabilize and pin the published Python profile version. Pin the shared Python
   verdict vectors alongside the frozen Core corpus and run both in CI.
+
+## Next
+
 - Support immutable Python module constants. A minimal pair declares
   `MAX_UNITS = 10`, returns `MAX_UNITS` from `limit() -> int`, and specifies
   `Returns result == 10`. The expected verdict is `ok`. Antivenin currently

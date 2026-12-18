@@ -4,10 +4,11 @@ from pathlib import Path
 
 import pytest
 
+from .discovery import SUFFIX
 from .examples import Example, example_value, matches_example
 from .execution import module_namespace
 from .scenarios import Scenario, run_scenario
-from .verification import SUFFIX, check_module
+from .verification import check_module
 
 
 def pytest_collect_file(file_path: Path, parent: pytest.Collector) -> pytest.File | None:

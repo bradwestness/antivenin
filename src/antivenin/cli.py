@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import __version__
+from .review import collapsed_specs, git_root, initialize
 from .verification import run
 
 
@@ -15,6 +16,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="antivenin", description="VerifiedMark for Python")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
+    init = commands.add_parser("init", help="Configure spec-first review in a Git workspace.")
+    init.add_argument("--vscode", action="store_true", help="Enable VS Code Explorer file nesting.")
+    init.add_argument(
+        "--collapse-verified",
+        nargs="+",
+        type=Path,
+        default=[],
+        metavar="IMPLEMENTATION",
+        help="Collapse the selected paired Python implementations in GitHub diffs.",
+    )
     for command, help_text in [
         ("check", "Check syntax, signatures, and the supported Python subset."),
         ("verify", "Prove contracts with Z3 and run the Markdown examples."),
@@ -26,9 +37,33 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         if command == "verify":
             target.add_argument("--z3", default=os.environ.get("ANTIVENIN_Z3", "z3"))
+            target.add_argument(
+                "--check-pairs",
+                action="store_true",
+                help="Also verify every Git-collapsed Python implementation.",
+            )
     args = parser.parse_args(argv)
-    report = run(args.paths, proof=args.command == "verify", z3=getattr(args, "z3", "z3"))
-    if args.json:
+    try:
+        if args.command == "init":
+            if not args.vscode and not args.collapse_verified:
+                init.error("select --vscode, --collapse-verified, or both")
+            initialize(git_root(), vscode=args.vscode, collapse=args.collapse_verified)
+            return 0
+        required = tuple(collapsed_specs(git_root())) if getattr(args, "check_pairs", False) else ()
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    report = run(
+        args.paths,
+        proof=args.command == "verify",
+        z3=getattr(args, "z3", "z3"),
+        required_specs=required,
+    )
+    _print_report(report, json_output=args.json)
+    return 0 if report["passed"] else 1
+
+
+def _print_report(report: dict, *, json_output: bool) -> None:
+    if json_output:
         print(json.dumps(report, indent=2))
     elif report["passed"]:
         print(report["message"])
@@ -40,4 +75,3 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"{location}: [{diagnostic['stage']}] {diagnostic['message']}", file=sys.stderr)
             if "witness" in diagnostic:
                 print(f"  {json.dumps(diagnostic['witness'], sort_keys=True)}", file=sys.stderr)
-    return 0 if report["passed"] else 1
