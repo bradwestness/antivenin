@@ -15,9 +15,4 @@ Shipped items move to [CHANGELOG.md](CHANGELOG.md).
 
 ## Next
 
-- Expose the VerifiedMark MCP oracle for spec parsing and verification.
-
-## Later
-
-- Surface counterexamples inline and provide contract previews in editor hovers.
 - Add optional Core coverage and mutation metrics to verification reports.

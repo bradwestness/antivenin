@@ -81,6 +81,19 @@ block in `.gitattributes`. Remove a rule from that block to expand the file by
 default again. `--check-pairs` checks Git's effective attributes and verifies
 the matching behavior specs, including pairs outside the requested paths.
 
+## Editor and agent tools
+
+Launch `uv run antivenin lsp` from the workspace root using an editor's stdio
+language client. The server shows contract clauses on hover and publishes
+diagnostics with counterexamples when a paired file opens or saves.
+
+Launch `uv run antivenin mcp` from the workspace root to use the VerifiedMark
+Oracle tools. The server supports the MCP 2025-11-25 stdio handshake and
+provides workspace verification, focused SMT proofs, parsing, and an authoring
+guide. The Python oracle uses the paired source, declared overflow mode, and
+spec seeds. Full verification can produce a verification receipt. A focused
+proof provides its own report and diagnostics.
+
 ## Draft Python profile
 
 Antivenin implements [VerifiedMark Core 0.2.0](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md)
