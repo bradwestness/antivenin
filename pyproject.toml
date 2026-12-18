@@ -23,9 +23,6 @@ pytest = ["pytest>=8.4"]
 dev = ["pytest>=8.4", "ruff>=0.12"]
 polls = ["Django>=5.2.8,<6"]
 
-[tool.uv.sources]
-verifiedmark = { git = "https://github.com/bradwestness/verifiedmark", rev = "3dcc2150369b735473c713cfd31edaed0d92d289" }
-
 [tool.setuptools.packages.find]
 where = ["src"]
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.1.0
+
+- Ship on PyPI with the frozen VerifiedMark Core package as a dependency.
 - Add a GitHub Actions workflow that builds and smoke-tests tagged releases
   before uploading them to PyPI through Trusted Publishing.
 

@@ -16,8 +16,6 @@ Shipped items move to [CHANGELOG.md](CHANGELOG.md).
 
 - Switch the draft Python profile pin to the tagged profile release and its
   conformance fixtures. [VerifiedMark #55](https://github.com/bradwestness/verifiedmark/issues/55)
-- Enable index-only Antivenin installs once VerifiedMark publishes its frozen
-  Core package. [VerifiedMark #49](https://github.com/bradwestness/verifiedmark/issues/49)
 
 ## Later
 

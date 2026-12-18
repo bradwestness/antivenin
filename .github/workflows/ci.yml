@@ -34,16 +34,14 @@ jobs:
           sudo apt-get install -y z3
       - name: Install Antivenin and tooling
         run: |
-          python -m pip install --group polls "verifiedmark @ git+https://github.com/bradwestness/verifiedmark@${VERIFIEDMARK_CORE_SHA}" ".[pytest]" "ruff>=0.12"
+          python -m pip install --group polls ".[pytest]" "ruff>=0.12"
       - name: Smoke-test the installed wheel
         run: |
           smoke="${RUNNER_TEMP}/antivenin-wheel"
           python -m venv "$smoke/venv"
           python -m pip wheel --no-deps --wheel-dir "$smoke/dist" .
           wheels=( "$smoke/dist"/antivenin-*.whl )
-          "$smoke/venv/bin/python" -m pip install \
-            "verifiedmark @ git+https://github.com/bradwestness/verifiedmark@${VERIFIEDMARK_CORE_SHA}" \
-            "${wheels[0]}[pytest]"
+          "$smoke/venv/bin/python" -m pip install "${wheels[0]}[pytest]"
           cd "$smoke"
           "$smoke/venv/bin/antivenin" doctor
           "$smoke/venv/bin/antivenin" verify "$GITHUB_WORKSPACE/examples/refunds"
