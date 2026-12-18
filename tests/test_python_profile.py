@@ -79,6 +79,33 @@ class PythonProfileTests(unittest.TestCase):
         self.pair(RETURN_OPTIONAL, "def value(x: int | None = None) -> int | None: return x + 0\n")
         self.assertEqual(run([self.spec], proof=False)["stage"], "check")
 
+    @unittest.skipUnless(Z3, "Z3 is required for short-circuit proof tests")
+    def test_short_circuit_guards_narrow_optional_values(self):
+        spec = """
+        # retry
+        ## Permissions
+        - Only: `pure`
+        ## Behavior
+        ### `retry(status: int | None) -> bool`
+        - Returns `result == (status is not None and unwrap(status) >= 500)`
+        """
+        for body, expected_stage in (
+            ("return status is not None and status >= 500", "ok"),
+            ("return not (None is status or status < 500)", "ok"),
+            (
+                "if not (status is not None and status >= 500):\n"
+                "        return False\n"
+                "    return status >= 500",
+                "ok",
+            ),
+            ("return status is not None or status >= 500", "check"),
+            ("return status is not None and status > 500", "proof"),
+        ):
+            with self.subTest(body=body):
+                self.pair(spec, f"def retry(status: int | None) -> bool:\n    {body}\n")
+                report = run([self.spec], proof=True, z3=Z3)
+                self.assertEqual(report["stage"], expected_stage, report["diagnostics"])
+
     @unittest.skipUnless(Z3, "Z3 is required for optional witness tests")
     def test_optional_witness_can_contain_none(self):
         self.pair(RETURN_OPTIONAL, "def value(x: int | None = None) -> int | None: return 0\n")

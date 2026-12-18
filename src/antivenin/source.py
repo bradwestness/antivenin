@@ -18,7 +18,6 @@ from .logic import (
     conjunction,
     is_none,
     literal,
-    present,
     require,
     sequence_call,
     unary,
@@ -31,7 +30,8 @@ from .python_module import without_docstring
 from .records import Enumeration, Record, Records, VariantUnion, compare, field_access
 from .safety import Requirement, under
 from .signature import ports_for
-from .value_types import SCALARS, NamedType, OptionalType, Port, accepts, payload_type
+from .source_guards import narrowed, none_test
+from .value_types import SCALARS, NamedType, OptionalType, Port, accepts
 
 ARITHMETIC = {
     ast.Add: "+",
@@ -82,29 +82,6 @@ def atom(node: ast.expr, names: dict[str, Term]) -> Term:
         stage="capabilities",
         line=node.lineno,
     )
-
-
-def none_test(left: ast.expr, right: ast.expr) -> ast.expr | None:
-    if isinstance(right, ast.Constant) and right.value is None:
-        return left
-    if isinstance(left, ast.Constant) and left.value is None:
-        return right
-    return None
-
-
-def narrowed(test: ast.expr, names: dict[str, Term]) -> tuple[dict[str, Term], dict[str, Term]]:
-    match test:
-        case ast.Compare(left=left, ops=[(ast.Is() | ast.IsNot()) as op], comparators=[right]):
-            target = none_test(left, right)
-            if (
-                isinstance(target, ast.Name)
-                and target.id in names
-                and payload_type(names[target.id].sort) is not None
-            ):
-                absent = {**names, target.id: literal(None)}
-                active = {**names, target.id: present(names[target.id])}
-                return (absent, active) if isinstance(op, ast.Is) else (active, absent)
-    return names, names
 
 
 @dataclass(frozen=True)
@@ -355,7 +332,9 @@ class Body:
 
     def boolean_chain(self, operator: str, values: list[ast.expr], names: dict[str, Term]) -> Term:
         left = self.expression(values[0], names)
-        for value in values[1:]:
+        for previous, value in zip(values[:-1], values[1:], strict=True):
+            yes, no = narrowed(previous, names)
+            names = yes if operator == "and" else no
             left = binary(operator, left, self.expression(value, names), value.lineno)
         return left
 
