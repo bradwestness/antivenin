@@ -96,9 +96,7 @@ def parameter(node: ast.arg, kind: int, default: ast.expr | None = None) -> Para
 def signature_of(fn: ast.FunctionDef, receiver: NamedType | None = None) -> Signature:
     args = fn.args
     if args.vararg or args.kwarg:
-        raise VerificationError(
-            "Variadic parameters are outside the draft profile.", line=fn.lineno
-        )
+        raise VerificationError("Variadic parameters are unsupported.", line=fn.lineno)
     positional = [
         *((arg, Parameter.POSITIONAL_ONLY) for arg in args.posonlyargs),
         *((arg, Parameter.POSITIONAL_OR_KEYWORD) for arg in args.args),

@@ -23,4 +23,4 @@ uv run antivenin verify examples
 - [Django Polls case study](Django-Polls) shows how a verified voting policy
   works alongside a database uniqueness constraint.
 - [Conformance status](https://github.com/bradwestness/antivenin/blob/main/CONFORMANCE.md)
-  lists the supported and remaining VerifiedMark Core 0.2.0 requirements.
+  describes the VerifiedMark Core 0.2.0 audit and the released Python profile.

@@ -59,7 +59,7 @@ def module_definitions(
         if isinstance(node, ast.FunctionDef):
             if node.decorator_list or getattr(node, "type_params", ()):
                 raise VerificationError(
-                    "Decorated or generic functions are outside the draft profile.",
+                    "Decorated and generic functions are unsupported.",
                     stage="capabilities",
                     line=node.lineno,
                 )

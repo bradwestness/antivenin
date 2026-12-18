@@ -249,7 +249,7 @@ class Body:
             states = [item for state in states for item in self.step(statement, state)]
             if len(states) + len(self.returns) > MAX_PATHS:
                 raise VerificationError(
-                    "Function exceeds the draft's 256-path limit.", line=statement.lineno
+                    "Function exceeds the verifier's 256-path limit.", line=statement.lineno
                 )
         return states
 

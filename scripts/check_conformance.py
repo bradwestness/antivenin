@@ -7,7 +7,7 @@ from pathlib import Path
 from verifiedmark import __version__ as core_version
 from verifiedmark import parse_document, validate_report
 
-from antivenin import CORE_CONFORMANCE
+from antivenin import CORE_CONFORMANCE, PROFILE
 from antivenin.verification import parse_spec_file, run
 
 RELEASE = "0.2.0"
@@ -44,6 +44,8 @@ def check_python_vectors(root: Path, z3: str) -> tuple[int, list[str]]:
         return 0, []
     root = manifest_path.parent.resolve()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest["profile"] != PROFILE:
+        return 0, ["Python vectors target an unexpected profile version."]
     if manifest["core"] != "verifiedmark-core/0.2":
         return 0, ["Python vectors target an unexpected Core version."]
     errors = []
