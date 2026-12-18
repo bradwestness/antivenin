@@ -15,16 +15,11 @@ Shipped items move to [CHANGELOG.md](CHANGELOG.md).
 
 ## Next
 
-- Exercise and document how Django views and CLI entry points validate exact
-  built-in types and `Given` clauses before calling a verified core. Expand the
-  [Django Polls case study](examples/django-polls/CASE_STUDY.md) to show the
-  boundary. If adapters repeat the same checks, add optional Python guards
-  that callers invoke explicitly.
-
-## Later
-
 - Add a persistent proof cache keyed by the verifier, solver, profile, and
   checked source and dependency snapshots.
 - Expose the VerifiedMark MCP oracle for spec parsing and verification.
+
+## Later
+
 - Surface counterexamples inline and provide contract previews in editor hovers.
 - Add optional Core coverage and mutation metrics to verification reports.
