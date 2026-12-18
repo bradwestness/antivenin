@@ -11,7 +11,7 @@ class Reading:
 
 
 def decode_frame(frame: bytes, /) -> Reading | None:
-    if len(frame) != 8 or not frame.startswith(b"TM") or frame[2] != 5:
+    if len(frame) != 8 or not frame.startswith(b"TM\x05"):
         return None
 
     sensor_id = frame[3]

@@ -17,7 +17,7 @@ Both 16-bit fields are big-endian.
 
 ### `decode_frame(frame: bytes, /) -> Reading | None`
 
-- Returns `(result is Some) == (len(frame) == 8 and starts_with(frame, b"TM") and load_u8(frame, 2) == 5)`
+- Returns `(result is Some) == (len(frame) == 8 and starts_with(frame, b"TM\x05"))`
 - Returns `result is Some implies unwrap(result).sensor_id == load_u8(frame, 3)`
 - Returns `result is Some implies unwrap(result).sequence == 256 * load_u8(frame, 4) + load_u8(frame, 5)`
 - Returns `result is Some and load_u8(frame, 6) < 128 implies unwrap(result).milliunits == 256 * load_u8(frame, 6) + load_u8(frame, 7)`
@@ -46,4 +46,4 @@ Both 16-bit fields are big-endian.
 
 #### Fuzz (32 runs, `frame`: bytes(0..=16))
 
-- `(result is Some) == (len(frame) == 8 and starts_with(frame, b"TM") and load_u8(frame, 2) == 5)`
+- `(result is Some) == (len(frame) == 8 and starts_with(frame, b"TM\x05"))`

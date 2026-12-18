@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from antivenin.solver import Solver
 from antivenin.verification import run
 
 from .frame import Reading, decode_frame
@@ -134,11 +135,11 @@ def test_proof_refutes_the_off_by_one_length_check(tmp_path: Path):
     shutil.copyfile(EXAMPLE / spec.name, spec)
     shutil.copytree(FIXTURES, tmp_path / "fixtures")
     original = (EXAMPLE / "frame.py").read_text(encoding="utf-8")
-    broken = original.replace("len(frame) != 8", "len(frame) < 7 or len(frame) > 8")
+    broken = original.replace("len(frame) != 8", "len(frame) != 7")
     assert broken != original
     (tmp_path / "frame.py").write_text(broken, encoding="utf-8")
 
-    report = run([spec], proof=True, z3=z3)
+    report = run([spec], proof=True, z3=Solver(z3, timeout_ms=15000))
     assert report["stage"] == "proof"
     [diagnostic] = report["diagnostics"]
     assert diagnostic["target"] == "decode_frame"
