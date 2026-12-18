@@ -68,7 +68,7 @@ p, h1, h2, figure { margin: 0; }
   text-decoration: none;
 }
 
-.brand-icon { width: 1.05em; height: 1.05em; color: var(--red); }
+.brand-icon { width: 1.4em; height: 1.4em; display: block; flex: none; }
 
 nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem clamp(1rem, 3vw, 2rem); }
 nav a { font-size: 0.88rem; font-weight: 700; text-decoration: none; }

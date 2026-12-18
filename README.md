@@ -1,3 +1,5 @@
+[![Antivenin Logo](https://raw.githubusercontent.com/bradwestness/antivenin/main/assets/icon.png)](https://antivenin.westness.cc/)
+
 # Antivenin · VerifiedMark for Python
 
 Write contracts and examples in Markdown beside an ordinary Python module. Antivenin
