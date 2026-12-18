@@ -24,6 +24,7 @@ from .logic import (
     unary,
 )
 from .modular import Callee
+from .native_integers import lower_from_bytes
 from .native_sequences import METHODS, lower_method
 from .ports import lower_port_call
 from .python_module import without_docstring
@@ -220,6 +221,15 @@ class Body:
 
     def lower(self, names: dict[str, Term]) -> list[ReturnPath]:
         node = self.function.node
+        if model := self.helpers.model:
+            names = {
+                **{
+                    key: literal(value)
+                    for key, value in model.source_constants.items()
+                    if key not in self.locals
+                },
+                **names,
+            }
         states = self.block(without_docstring(node.body), [PathState(names)])
         if states:
             kind = self.function.signature.return_annotation
@@ -434,6 +444,10 @@ class Body:
         attr = node.func
         assert isinstance(attr, ast.Attribute)
         if isinstance(attr.value, ast.Name) and attr.value.id not in self.locals:
+            if attr.value.id == "int" and attr.attr == "from_bytes":
+                return lower_from_bytes(
+                    node, lambda value: self.expression(value, names), self.helpers.overflow
+                )
             exports = self.helpers.imports.get(attr.value.id)
             if exports is not None:
                 if attr.attr not in exports:

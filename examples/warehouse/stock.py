@@ -1,4 +1,8 @@
+from __future__ import annotations
+
 from dataclasses import dataclass
+
+MAX_UNITS = 2147483647
 
 
 @dataclass(frozen=True)
@@ -8,11 +12,7 @@ class Stock:
 
 
 def stock_limit() -> int:
-    return _stock_limit()
-
-
-def _stock_limit() -> int:
-    return 2147483647
+    return MAX_UNITS
 
 
 def available(current: Stock) -> int:
@@ -20,7 +20,7 @@ def available(current: Stock) -> int:
 
 
 def receive(current: Stock, units: int) -> Stock | None:
-    if units > _stock_limit() - current.on_hand:
+    if units > MAX_UNITS - current.on_hand:
         return None
     return Stock(current.on_hand + units, current.reserved)
 

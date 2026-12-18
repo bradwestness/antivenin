@@ -2,14 +2,16 @@
 
 import random
 import re
+import sys
 from builtins import __build_class__
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
 from inspect import Parameter, Signature
 from pathlib import Path
-from types import CodeType, NoneType
+from types import CodeType, ModuleType, NoneType
 from typing import Annotated
+from uuid import uuid4
 
 from verifiedmark.syntax import is_safe_relative_path
 
@@ -306,19 +308,28 @@ def checked_cell(data: FixtureData, text: str, kind: Sort, overflow: str, line: 
 
 
 def namespace_for(code: CodeType, imports: dict | None = None) -> dict:
-    namespace: dict = {
-        "__builtins__": {"__build_class__": __build_class__},
-        "__name__": "_antivenin_verified",
-        **SCALARS,
-        "Annotated": Annotated,
-        "Callable": Callable,
-        "dataclass": dataclass,
-        "Enum": Enum,
-        "len": len,
-        "list": list,
-        **(imports or {}),
-    }
-    exec(code, namespace)
+    name = f"_antivenin_verified_{uuid4().hex}"
+    module = ModuleType(name)
+    namespace = vars(module)
+    namespace.update(
+        {
+            "__builtins__": {"__build_class__": __build_class__},
+            **SCALARS,
+            "Annotated": Annotated,
+            "Callable": Callable,
+            "dataclass": dataclass,
+            "Enum": Enum,
+            "len": len,
+            "list": list,
+            **(imports or {}),
+        }
+    )
+    # Dataclasses look up their module when classifying postponed annotations.
+    sys.modules[name] = module
+    try:
+        exec(code, namespace)
+    finally:
+        sys.modules.pop(name)
     return namespace
 
 

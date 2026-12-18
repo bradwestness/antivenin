@@ -89,6 +89,11 @@ constructs are verification errors. See [Core conformance status and checks](CON
   and declare the exported signatures. Plain functions also serve as helpers.
   Declare pure functions with
   `` - Only: `pure` `` under `## Permissions`.
+- Verified functions can read module-level scalar literals such as `MAX_UNITS = 10`.
+  Supported signatures also work with `from __future__ import annotations`.
+- Use `int.from_bytes(payload, "big")` or `"little"` with a proved payload
+  length of at most eight bytes. `signed=True` and `signed=False` select the
+  ordinary Python interpretation.
 - Match the Python signature, including positional-only and keyword-only markers
   and literal defaults. The proof assumes exact built-in `int`, `bool`, `str`, and
   `bytes` inputs. A return or parameter can also be `int | None` or

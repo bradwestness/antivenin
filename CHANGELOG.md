@@ -9,6 +9,9 @@
   plus `verify --check-pairs` to keep collapsed Python modules covered in CI.
 - Add `antivenin doctor` to inspect Z3, smoke-test a clean wheel installation,
   and run the pinned shared Python verdicts alongside the frozen Core corpus.
+- Support immutable scalar bindings, postponed annotations, and bounded
+  `int.from_bytes`. Prove decoded-byte ranges in Telemetry and use an ordinary
+  module constant for the Warehouse stock limit.
 - Add a Django polls app and case study with a verified voting policy,
   authenticated voting, and database-enforced ballot uniqueness.
 

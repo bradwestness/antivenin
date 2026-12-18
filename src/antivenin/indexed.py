@@ -27,6 +27,7 @@ def item_at(target: Term, at: str):
     substring = f"(str.substr {target.smt} (* {width} {at}) {width})"
     if target.sort is str:
         return str, substring
-    high = '(str.indexof "0123456789abcdef" (str.at byte 0) 0)'
-    low = '(str.indexof "0123456789abcdef" (str.at byte 1) 0)'
+    # In-bounds nibbles are hex digits. The modulo encodes their range directly for Z3.
+    high = '(mod (str.indexof "0123456789abcdef" (str.at byte 0) 0) 16)'
+    low = '(mod (str.indexof "0123456789abcdef" (str.at byte 1) 0) 16)'
     return int, f"(let ((byte {substring})) (+ (* 16 {high}) {low}))"

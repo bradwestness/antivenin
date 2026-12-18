@@ -1,6 +1,6 @@
 """Apply record domains and Core invariants at function boundaries."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from verifiedmark import SpecDocument, SpecInvariant
 
@@ -20,6 +20,7 @@ class RecordModel:
     constants: dict[str, Value]
     overflow: str
     inherited: tuple["RecordModel", ...] = ()
+    source_constants: dict[str, Value] = field(default_factory=dict)
 
     def constraints(self, term: Term, line: int | None = None) -> list[Requirement]:
         checks = [*boundary_checks(term, self.overflow, line), *sequence_checks(term)]
@@ -41,8 +42,8 @@ class RecordModel:
             if parent.records.get(term.sort) is definition:
                 checks.extend(parent.constraints(term, line))
         fields = self.fields(term)
-        for field in fields.values():
-            checks.extend(self.constraints(field, line))
+        for value in fields.values():
+            checks.extend(self.constraints(value, line))
         for invariant in self.invariants.get(term.sort, ()):
             predicate = self.parse(invariant, fields)
             checks.extend(predicate.checks)
@@ -71,9 +72,13 @@ def record_model(
     records: Records,
     constants: dict[str, Value],
     inherited: tuple[RecordModel, ...] = (),
+    *,
+    source_constants: dict[str, Value] | None = None,
 ) -> RecordModel:
     invariants: dict[NamedType, list[SpecInvariant]] = {}
-    model = RecordModel(records, invariants, constants, doc.limits.overflow, inherited)
+    model = RecordModel(
+        records, invariants, constants, doc.limits.overflow, inherited, source_constants or {}
+    )
     for invariant in doc.invariants:
         kind = NamedType(invariant.type_name)
         if not isinstance(records.get(kind), Record) or not records[kind].fields:

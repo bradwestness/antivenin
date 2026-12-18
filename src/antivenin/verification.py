@@ -220,7 +220,9 @@ def read_and_check_module(
             for alias in dict.fromkeys(module.type_imports.values())
             if children[alias].model is not None
         )
-        model = record_model(document, module.records, constants, inherited)
+        model = record_model(
+            document, module.records, constants, inherited, source_constants=module.constants
+        )
     except VerificationError as error:
         return None, [error.diagnostic(path, file=source)]
     except OSError as error:
