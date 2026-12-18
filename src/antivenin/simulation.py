@@ -10,7 +10,7 @@ from verifiedmark import Diagnostic, SpecSimulate
 from .concrete import ConcreteCalls
 from .contract import Expression
 from .document import FunctionSpec
-from .errors import SolverIndeterminate, VerificationError
+from .errors import VerificationError
 from .logic import literal
 from .records import Records
 from .scenarios import setup_step
@@ -165,7 +165,7 @@ def run_simulation(
             replay = execute(plan, namespace, seed, z3)
             if offset == 0 and not same_replay(replay, execute(plan, namespace, seed, z3)):
                 return 1, failure(plan, spec, seed, "First seed replay diverged.")
-        except SolverIndeterminate as error:
+        except VerificationError as error:
             return offset + 1, error.diagnostic(Path(spec), target=plan.name, line=plan.line)
         except (ArithmeticError, ValueError, TypeError) as error:
             return offset + 1, failure(plan, spec, seed, str(error))

@@ -30,8 +30,10 @@ from .fuzz import Fuzz, fuzz_for
 from .interaction import Sequence, compile_sequence
 from .invariants import RecordModel, record_model
 from .manifests import MANIFEST, effective_document, validate_manifest
+from .metrics import Metrics, run_measured
 from .modular import Callee
 from .module_proofs import analyze_functions, compile_proofs, named_refinements, validate_exports
+from .mutation import MutationInput
 from .native import NativeTest, expected_parse_failure, expects_failure
 from .preflight import validate_executable_syntax
 from .proof import Proof
@@ -71,6 +73,7 @@ class CheckedModule:
     digest: str = ""
     source_digest: str = ""
     dependency_digests: tuple[tuple[str, str], ...] = ()
+    mutation: MutationInput | None = None
     records: Records = field(default_factory=dict)
     model: RecordModel | None = None
     type_imports: dict[str, str] = field(default_factory=dict)
@@ -320,6 +323,9 @@ def read_and_check_module(
         dependency_digests=tuple((dep.path.as_posix(), dep.digest) for dep in graph.nodes.values()),
         type_imports=module.type_imports,
         named_exports=named_exports,
+        mutation=None
+        if native or capabilities or linked or document.implements
+        else MutationInput(module.source, tuple(specs)),
     ), []
 
 
@@ -458,12 +464,21 @@ def run(
     z3: SolverInput = "z3",
     required_specs: tuple[Path, ...] = (),
     functions: tuple[str, ...] | None = None,
+    metrics: Metrics | None = None,
 ) -> dict:
     checked = scan(paths, verify=proof, required_specs=required_specs)
     counters = Counters()
     if functions is not None:
         prove_selected(checked, z3, counters, functions)
         return verification_report(checked, counters, "prove")
+    measured = {}
     if proof:
-        run_pipeline(checked, z3, counters)
-    return verification_report(checked, counters, "verify" if proof else "check")
+        if metrics is None:
+            run_pipeline(checked, z3, counters)
+        else:
+            measured = run_measured(checked, z3, counters, metrics)
+    report = verification_report(checked, counters, "verify" if proof else "check")
+    if measured:
+        report["summary"].update(measured["summary"])
+        report["extensions"]["measurements"] = measured["measurements"]
+    return report

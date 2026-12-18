@@ -20,6 +20,8 @@
   and dependency snapshots, and generated SMT query.
 - Add the VerifiedMark MCP oracle and an LSP server for contract hovers and
   inline verification diagnostics.
+- Add optional Core branch coverage and mutation completeness reports. Mutation
+  checks use proofs and concrete cases and exclude equivalent mutations.
 - Add a Django polls app and case study with a verified voting policy,
   authenticated voting, and database-enforced ballot uniqueness.
 

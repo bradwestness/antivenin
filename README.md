@@ -94,6 +94,18 @@ guide. The Python oracle uses the paired source, declared overflow mode, and
 spec seeds. Full verification can produce a verification receipt. A focused
 proof provides its own report and diagnostics.
 
+## Coverage and mutation checks
+
+```bash
+uv run antivenin verify --coverage --mutation examples/refunds --json
+```
+
+Coverage counts conditional bytecode edges exercised by the declared examples,
+scenarios, fuzz cases, and simulations. Mutation checks sample up to 16
+deterministic edits per standalone pure module. The report counts killed and
+surviving mutants after filtering equivalents, with skipped and truncated
+counts under `extensions.measurements`.
+
 ## Draft Python profile
 
 Antivenin implements [VerifiedMark Core 0.2.0](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md)

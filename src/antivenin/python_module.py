@@ -26,6 +26,7 @@ class PythonModule:
     type_imports: dict[str, str]
     constants: dict[str, Value]
     digest: str
+    source: bytes
 
 
 def pure_import(node: ast.stmt) -> str | None:
@@ -198,6 +199,7 @@ def parse_python(
         type_imports,
         constants,
         hashlib.sha256(source).hexdigest(),
+        source,
     )
 
 
