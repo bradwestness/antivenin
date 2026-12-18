@@ -12,6 +12,7 @@ collects Markdown examples alongside Python tests.
 
 Use Python 3.10 or later, [uv](https://docs.astral.sh/uv/), and a `z3` executable on
 `PATH`. Set `ANTIVENIN_Z3` or pass `--z3` to select a specific executable.
+Use `antivenin verify --timeout-ms` to change the time budget per solver query.
 
 ```bash
 uv run antivenin doctor

@@ -12,6 +12,8 @@
 - Support immutable scalar bindings, postponed annotations, and bounded
   `int.from_bytes`. Prove decoded-byte ranges in Telemetry and use an ordinary
   module constant for the Warehouse stock limit.
+- Add a configurable Z3 query timeout and report the obligation and source
+  location when the solver cannot decide it.
 - Add a Django polls app and case study with a verified voting policy,
   authenticated voting, and database-enforced ballot uniqueness.
 

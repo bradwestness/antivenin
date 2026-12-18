@@ -46,6 +46,7 @@ from .refinement import (
 )
 from .scenarios import Scenario, scenarios_for
 from .simulation import Simulation, simulations_for
+from .solver import SolverInput
 from .state_machine import StateMachine, compile_machine
 from .value_types import NamedType
 
@@ -445,7 +446,7 @@ def _parse_scan_spec(
 
 
 def run(
-    paths: list[Path], *, proof: bool, z3: str = "z3", required_specs: tuple[Path, ...] = ()
+    paths: list[Path], *, proof: bool, z3: SolverInput = "z3", required_specs: tuple[Path, ...] = ()
 ) -> dict:
     checked = scan(paths, verify=proof, required_specs=required_specs)
     counters = Counters()

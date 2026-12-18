@@ -15,9 +15,9 @@ from .document import FunctionSpec
 from .errors import VerificationError
 from .fuzz_generators import Generator, parse_generator
 from .logic import Term, conjunction, literal
-from .proof import query
 from .records import Records, VariantUnion, as_python, from_python
 from .signature import ports_for
+from .solver import SolverInput, query
 from .value_types import Value, payload_type, report_inputs, report_value
 from .virtual_host import VirtualHost
 
@@ -123,7 +123,7 @@ def evaluate(
     fuzz: Fuzz,
     namespace: dict,
     seed: int,
-    z3: str,
+    z3: SolverInput,
     *,
     upper_endpoint: bool = False,
     nonempty: bool = False,
@@ -196,7 +196,7 @@ def invoke_enclosing(
     return from_python(namespace[fuzz.function](*positional, **keywords), fuzz.records, namespace)
 
 
-def sampled_runs(fuzz: Fuzz, namespace: dict, z3: str):
+def sampled_runs(fuzz: Fuzz, namespace: dict, z3: SolverInput):
     rows = [(seed, evaluate(fuzz, namespace, seed, z3)) for seed in range(fuzz.runs)]
     if fuzz.runs == 1 and any(gen.varied for gen in fuzz.generators.values()):
         rows.append((0, evaluate(fuzz, namespace, 0, z3, upper_endpoint=True)))
@@ -205,7 +205,9 @@ def sampled_runs(fuzz: Fuzz, namespace: dict, z3: str):
     return rows
 
 
-def run_fuzz(fuzz: Fuzz, namespace: dict, z3: str, spec: str) -> tuple[int, Diagnostic | None]:
+def run_fuzz(
+    fuzz: Fuzz, namespace: dict, z3: SolverInput, spec: str
+) -> tuple[int, Diagnostic | None]:
     rows = sampled_runs(fuzz, namespace, z3)
     declarations = "".join(
         f"(define-fun fuzz{index} () Bool {term.smt})\n"

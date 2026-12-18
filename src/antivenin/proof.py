@@ -1,6 +1,5 @@
 """Build and discharge proof obligations for the analyzed source."""
 
-import subprocess
 from dataclasses import dataclass
 from inspect import Signature
 from pathlib import Path
@@ -11,13 +10,14 @@ from verifiedmark import Diagnostic
 from .arithmetic import boundary_checks
 from .contract import Expression
 from .document import FunctionSpec
-from .errors import VerificationError
+from .errors import IndeterminateDiagnostic, SolverIndeterminate, VerificationError
 from .integer_smt import UNBOUNDED_BIT_OPERATIONS
 from .invariants import RecordModel
 from .logic import DATATYPES, Term, binary, conjunction, literal, sequence_checks, smt_sort, unary
 from .records import named_declarations
 from .safety import Requirement, under
 from .smt_model import decode_value, read_values
+from .solver import SolverInput, query, status
 from .source import ReturnPath
 from .value_types import NamedType, OptionalType, Port, Value, report_value
 
@@ -28,6 +28,7 @@ class Obligation:
     line: int | None
     message: str = "Implementation violates the postcondition."
     source_file: str | None = None
+    claim: str | None = None
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,7 @@ class Proof:
     entry_checks: tuple[Obligation, ...] = ()
     records: RecordModel | None = None
     host_terms: tuple[Term, ...] = ()
+    given_line: int | None = None
 
     @property
     def symbols(self) -> tuple[Term, ...]:
@@ -100,7 +102,10 @@ def build_proof(
             branches.append(binary("=>", conjunction(assumptions), post))
         guarantee = conjunction(branches)
         obligations.extend(obligations_for(guarantee.checks))
-        obligations.append(Obligation(guarantee.without_checks(), clause.line))
+        claim = clause.expression
+        if clause.condition:
+            claim = f"When {clause.condition}, returns {claim}"
+        obligations.append(Obligation(guarantee.without_checks(), clause.line, claim=claim))
     return Proof(
         names,
         given,
@@ -109,6 +114,10 @@ def build_proof(
         entry_checks=entry_checks,
         records=records,
         host_terms=host_terms,
+        given_line=next(
+            (clause.line for clause in spec.function.contracts if clause.kind == "given"),
+            spec.function.line,
+        ),
     )
 
 
@@ -152,41 +161,7 @@ def obligations_for(
     ]
 
 
-def query(z3: str, script: str) -> str:
-    try:
-        process = subprocess.run(
-            [z3, "-in", "-smt2"],
-            input=script,
-            text=True,
-            capture_output=True,
-            timeout=8,
-            check=False,
-        )
-    except OSError as error:
-        raise VerificationError(
-            f"Could not run Z3 ({z3!r}): {error.strerror}.", stage="tool"
-        ) from error
-    except subprocess.TimeoutExpired as error:
-        raise VerificationError("Z3 exceeded its time limit.", stage="proof") from error
-    output = process.stdout.strip()
-    if process.returncode or process.stderr or "(error" in output:
-        detail = (process.stderr.strip() or output).splitlines()
-        raise VerificationError(
-            f"Z3 failed: {detail[0] if detail else process.returncode}", stage="tool"
-        )
-    return output
-
-
-def status(z3: str, script: str) -> str:
-    result = query(z3, f"{script}(check-sat)\n")
-    if result == "unknown":
-        raise VerificationError("Z3 could not decide the obligation.", stage="proof")
-    if result not in {"sat", "unsat"}:
-        raise VerificationError("Invalid status returned by Z3.", stage="tool")
-    return result
-
-
-def model(z3: str, script: str, proof: Proof) -> dict:
+def model(z3: SolverInput, script: str, proof: Proof) -> dict:
     names = proof.names
     parameters = {term.smt for term in names.values() if term.sort is not NoneType}
     if not parameters:
@@ -208,7 +183,7 @@ def model(z3: str, script: str, proof: Proof) -> dict:
         ) from error
 
 
-def prove(proof: Proof, z3: str, spec: str, name: str) -> Diagnostic | None:
+def prove(proof: Proof, z3: SolverInput, spec: str, name: str) -> Diagnostic | None:
     declarations = "".join(
         f"(declare-const {term.smt} {smt_sort(term.sort)})\n"
         for term in proof.symbols
@@ -217,14 +192,25 @@ def prove(proof: Proof, z3: str, spec: str, name: str) -> Diagnostic | None:
     records = proof.records.records if proof.records is not None else {}
     record_declarations = named_declarations(records)
     base = (
-        "(set-logic ALL)\n(set-option :timeout 5000)\n(set-option :smt.random_seed 0)\n"
+        "(set-logic ALL)\n(set-option :smt.random_seed 0)\n"
         f"{DATATYPES}{UNBOUNDED_BIT_OPERATIONS}{record_declarations}{declarations}{sequence_domains(proof.symbols)}"
         f"(assert {integer_domains(proof).smt})\n"
     )
     if issue := prove_obligations(proof.entry_checks, base, proof, z3, spec, name):
         return issue
     base += f"(assert {proof.given.smt})\n"
-    if status(z3, base) == "unsat":
+    try:
+        verdict = status(z3, base)
+    except SolverIndeterminate as error:
+        return IndeterminateDiagnostic(
+            "proof",
+            f"{error} Checking whether the input domain admits any values.",
+            spec=spec,
+            file=proof.contract_file or spec,
+            target=name,
+            line=proof.given_line or next((item.line for item in proof.obligations), None),
+        )
+    if verdict == "unsat":
         return Diagnostic(
             "proof",
             "Given clauses are unsatisfiable.",
@@ -238,16 +224,29 @@ def prove(proof: Proof, z3: str, spec: str, name: str) -> Diagnostic | None:
 def prove_obligations(obligations, base, proof, z3, spec, name) -> Diagnostic | None:
     for obligation in obligations:
         counterexample = f"{base}(assert {unary('not', obligation.postcondition).smt})\n"
-        if status(z3, counterexample) == "sat":
-            return Diagnostic(
+        try:
+            if status(z3, counterexample) == "unsat":
+                continue
+            inputs = model(z3, counterexample, proof)
+        except SolverIndeterminate as error:
+            claim = obligation.claim or obligation.message
+            return IndeterminateDiagnostic(
                 "proof",
-                obligation.message,
+                f"{error} Checking: {claim}",
                 spec=spec,
-                file=obligation.source_file or proof.contract_file,
+                file=obligation.source_file or proof.contract_file or spec,
                 target=name,
                 line=obligation.line,
-                witness={"kind": "smt", "inputs": model(z3, counterexample, proof)},
             )
+        return Diagnostic(
+            "proof",
+            obligation.message,
+            spec=spec,
+            file=obligation.source_file or proof.contract_file,
+            target=name,
+            line=obligation.line,
+            witness={"kind": "smt", "inputs": inputs},
+        )
     return None
 
 
