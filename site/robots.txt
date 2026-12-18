@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://antivenin.westness.cc/sitemap.xml

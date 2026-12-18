@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#183a2d">
+  <meta name="description" content="Antivenin checks ordinary Python against Markdown contracts with Z3. Explore the Django Polls case study and try it from source.">
+  <meta property="og:title" content="Antivenin · VerifiedMark for Python">
+  <meta property="og:description" content="Markdown contracts, ordinary Python, and a solver that can find the inputs your examples missed.">
+  <meta property="og:image" content="https://antivenin.westness.cc/assets/snake-farm.webp">
+  <meta property="og:image:alt" content="Vintage illustration of a large green python on a snake farm fence">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://antivenin.westness.cc/">
+  <title>Antivenin · VerifiedMark for Python</title>
+  <link rel="canonical" href="https://antivenin.westness.cc/">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="wrapper masthead-inner">
+      <a class="wordmark" href="#top">
+        <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s7-3.5 7-10V5l-7-3-7 3v7c0 6.5 7 10 7 10Z"/><path d="m9 12 2 2 4-4"/></svg>
+        Antivenin
+      </a>
+      <nav aria-label="Main">
+        <a href="#quick-start">Quick start</a>
+        <a href="#django-polls">Django Polls</a>
+        <a class="repo-link" href="https://github.com/bradwestness/antivenin">GitHub
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrapper">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow"><span></span> VerifiedMark for Python</p>
+        <h1 id="hero-title">Keep your<br>Python honest.</h1>
+        <p class="intro">Write contracts in Markdown beside ordinary Python. Antivenin uses Z3 to prove your code meets the contract or show you an input where it breaks.</p>
+        <a class="button" href="#quick-start">Try Antivenin
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"/></svg>
+        </a>
+      </div>
+
+      <figure class="postcard">
+        <img src="assets/snake-farm.webp" width="1320" height="990" fetchpriority="high" alt="A grinning green python coils over a red fence outside a roadside reptile shed">
+        <figcaption>Greetings from the <strong>Antivenin Snake Farm</strong></figcaption>
+      </figure>
+    </section>
+
+    <aside class="status-bar" aria-label="Project status">
+      <p><strong>Draft Python profile</strong><span>Partial VerifiedMark Core 0.2.0 support</span></p>
+      <a href="https://github.com/bradwestness/antivenin/blob/main/CONFORMANCE.md">Conformance status
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
+      </a>
+    </aside>
+
+    <div class="attractions">
+      <section id="quick-start" class="ticket" aria-labelledby="start-title">
+        <h2 id="start-title">Quick start</h2>
+        <p>With Python 3.10+, <a href="https://docs.astral.sh/uv/">uv</a>, and <code>z3</code> on your <code>PATH</code>, clone the repository and verify the examples.</p>
+        <pre tabindex="0"><code>git clone https://github.com/bradwestness/antivenin
+cd antivenin
+uv run antivenin verify examples</code></pre>
+        <a class="text-link" href="https://github.com/bradwestness/antivenin#try-it">Read the usage guide
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"/></svg>
+        </a>
+      </section>
+
+      <section id="django-polls" class="ticket" aria-labelledby="polls-title">
+        <h2 id="polls-title">Django Polls</h2>
+        <p>Can a repeat voter sneak in at the exact instant a poll opens? Seven examples pass with the bug present. The proof finds this input.</p>
+        <pre tabindex="0"><code>opens_at = now = -8
+closes_at = -4
+already_voted = True</code></pre>
+        <a class="text-link" href="https://github.com/bradwestness/antivenin/blob/main/examples/django-polls/CASE_STUDY.md">Read the case study
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"/></svg>
+        </a>
+      </section>
+    </div>
+  </main>
+
+  <footer class="wrapper footer">
+    <p>Antivenin <span>·</span> MIT License</p>
+    <a href="https://github.com/bradwestness/verifiedmark">VerifiedMark</a>
+  </footer>
+</body>
+</html>
