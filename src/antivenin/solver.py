@@ -27,7 +27,8 @@ class Solver:
         try:
             path, version = solver_version(self.executable)
             identity = f"{path}\0{version}\0{executable_digest(path)}"
-            cache = ProofCache(directory.resolve(), identity)
+            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            cache = ProofCache(directory.resolve(strict=True), identity)
         except (OSError, RuntimeError, ValueError):
             return self
         return replace(self, executable=str(path), cache=cache)
