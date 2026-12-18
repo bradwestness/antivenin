@@ -52,6 +52,15 @@ jobs:
       - run: ruff format --check
       - run: ruff check
       - run: python -m pytest -q
+      - name: Check filesystem proofs with Z3 4.13.3
+        if: matrix.python-version == '3.14'
+        run: |
+          test_python="$(command -v python)"
+          solver="${RUNNER_TEMP}/z3-4.13.3"
+          "$test_python" -m venv "$solver"
+          "$solver/bin/python" -m pip install --no-deps z3-solver==4.13.3.0
+          "$solver/bin/z3" --version
+          PATH="$solver/bin:$PATH" "$test_python" -m pytest -q tests/test_filesystem_proofs.py
       - run: python examples/django-polls/manage.py makemigrations --check --dry-run
       - run: python examples/django-polls/manage.py test polls --noinput
       - run: antivenin verify --check-pairs src/antivenin examples conformance --json

@@ -16,7 +16,7 @@ from .invariants import RecordModel
 from .logic import DATATYPES, Term, binary, conjunction, literal, sequence_checks, smt_sort, unary
 from .records import named_declarations
 from .safety import Requirement, under
-from .smt_model import decode_value, read_values
+from .smt_model import decode_value, expressions, read_values
 from .solver import SolverInput, query, status
 from .source import ReturnPath
 from .value_types import NamedType, OptionalType, Port, Value, report_value
@@ -76,7 +76,7 @@ def build_proof(
     environment = {**{name: literal(value) for name, value in constants.items()}, **names}
     schema = records.records if records is not None else None
     given, entry_checks = preconditions(spec, environment, records)
-    obligations = obligations_for(body_checks or (), source)
+    obligations = obligations_for(body_checks or (), source, given=given.smt)
     obligations.extend(record_exits(paths, records, spec.function.line))
     for clause in spec.function.contracts:
         if clause.kind == "given":
@@ -151,14 +151,40 @@ def record_exits(
 
 
 def obligations_for(
-    checks: list[Requirement] | tuple[Requirement, ...], source: Path | None = None
+    checks: list[Requirement] | tuple[Requirement, ...],
+    source: Path | None = None,
+    *,
+    given: str = "true",
 ) -> list[Obligation]:
+    facts = conjuncts(given) if any(check.alternative for check in checks) else []
     return [
         Obligation(
-            Term(bool, check.formula), check.line, check.message, str(source) if source else None
+            Term(bool, requirement_formula(check, facts)),
+            check.line,
+            check.message,
+            str(source) if source else None,
         )
         for check in dict.fromkeys(checks)
     ]
+
+
+def conjuncts(formula: str) -> list:
+    """Collect facts asserted by a conjunction without descending into other operators."""
+    pending = expressions(formula)
+    facts = []
+    while pending:
+        fact = pending.pop()
+        facts.append(fact)
+        if isinstance(fact, list) and fact and fact[0] == "and":
+            pending.extend(fact[1:])
+    return facts
+
+
+def requirement_formula(check: Requirement, facts: list) -> str:
+    alternative = check.alternative
+    if alternative is not None and expressions(alternative.assumption)[0] in facts:
+        return alternative.formula
+    return check.formula
 
 
 def model(z3: SolverInput, script: str, proof: Proof) -> dict:

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.3
+
+- Prove filesystem confinement for files named by alphanumeric keys on Z3
+  4.13.3. A positive alphanumeric precondition reduces the path check to
+  non-emptiness for that key.
+
 ## 0.1.2
 
 - Run the released Python profile vectors against the shared conformance

@@ -25,6 +25,11 @@ from the released profile. CI runs the audit with `--require-full` on Python
 3.10 and 3.14, with separate tags for the frozen Core corpus and the Python
 verdict vectors.
 
+The filesystem regression checks that a bounded alphanumeric key admits a
+confined read on Z3 4.13.3. It also checks replay of a read and requires proof
+failures with witnesses for unsafe inputs and derived paths.
+[Filesystem proofs](tests/test_filesystem_proofs.py)
+
 CI also proves Antivenin's own [overflow-limit policy](src/antivenin/overflow_policy.py.v.md),
 which it uses for directory ceilings, imports, interface refinement, and
 bindings. Pytest runs all nine combinations of the three supported modes.
