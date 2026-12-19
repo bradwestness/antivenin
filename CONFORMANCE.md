@@ -1,29 +1,41 @@
-# VerifiedMark 0.2.0 conformance
+# VerifiedMark Core 0.2 conformance
 
-Antivenin implements the mandatory VerifiedMark Core 0.2.0 rules for the released
-[`verifiedmark-python/0.1` profile](https://github.com/bradwestness/verifiedmark/blob/v0.2.1/profiles/python.md).
+Antivenin implements the mandatory `verifiedmark-core/0.2` rules for the frozen
+[`verifiedmark-python/0.1` profile](https://github.com/bradwestness/verifiedmark/blob/v0.2.4/profiles/python.md),
+pinned to VerifiedMark [`v0.2.4`](https://github.com/bradwestness/verifiedmark/tree/v0.2.4)
+(`a025b2b819ebeb2fa2d747ce01bcbe3bc9378dea` / `a025b2b8`, PyPI `verifiedmark==0.2.4`).
 Its CLI emits `verifiedmark-report/0.2` with
-`extensions.core_conformance = "complete"`. Coverage and mutation testing are
-optional Core features. [VerifiedMark Core 0.2.0](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md)
+`extensions.core_conformance = "complete"` and passes all 15/15 Python verdict
+vectors (`conformance/python-verdicts.json`) plus the default and `--wide`
+shared execution checks.
+[VerifiedMark Core 0.2](https://github.com/bradwestness/verifiedmark/blob/v0.2.4/SPEC.md)
+
+## Known scope boundaries
+
+- **Cross-profile foreign imports:** Attested foreign specs are modeled as
+  proof-only assume-guarantee contracts over portable Core types; executing an
+  imported foreign function has no executable FFI or Wasm ABI in Antivenin.
+- **Optional `coverage` and `mutation` stages:** Optional Core `coverage` and
+  `mutation` stages are unimplemented as failing verification gates (opt-in
+  `--coverage` and `--mutation` CLI flags report branch-coverage and
+  mutation-completeness measurements without failing ordinary verification).
 
 ## Checks
 
-Run the release-pinned structural and report corpus against the reference parser.
-Use the released Python profile's verdict vectors to check Antivenin's
-implementation.
+Run the release-pinned `v0.2.4` structural corpus, report fixtures, and 15/15
+Python verdict vectors against the reference parser and Antivenin:
 
 ```bash
-uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.2.0
-uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.2.0 --python-vectors /path/to/verifiedmark-v0.2.2
-python /path/to/verifiedmark-v0.2.2/scripts/check-shared-execution.py python antivenin verify --json
-uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.2.0 --require-full
+uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.2.4 --require-full
+python /path/to/verifiedmark-v0.2.4/scripts/check-shared-execution.py python antivenin verify --json
+python /path/to/verifiedmark-v0.2.4/scripts/check-shared-execution.py --wide python antivenin verify --json
 ```
 
-The audit checks the frozen Core document and report fixtures and runs the local
-Python conformance corpus. The second command also checks the verdict vectors
-from the released profile. CI runs the audit with `--require-full` on Python
-3.10 and 3.14, with separate tags for the frozen Core corpus and the Python
-verdict vectors.
+The audit checks the frozen `verifiedmark-core/0.2` document and report
+fixtures, executes all 15/15 `verifiedmark-python/0.1` verdict vectors, and
+runs the local Python conformance corpus. CI runs the audit with
+`--require-full` alongside both default and `--wide` shared execution checks on
+Python 3.10 and 3.14, pinned to VerifiedMark `v0.2.4` (`a025b2b8`).
 
 The filesystem regression checks that a bounded alphanumeric key admits a
 confined read on Z3 4.13.3. It also checks replay of a read and requires proof
@@ -56,7 +68,8 @@ foreign import corpus includes an attestation produced by Plimsoll, and
 alongside sibling `<spec>.verified.json` sidecars for any conforming verifier
 emitting a passing `verifiedmark-report/0.2` receipt. Attested foreign specs
 provide proof-only assume-guarantee contract models over portable Core types;
-executing an imported foreign function requires a profile ABI for that function.
+Antivenin does not provide an executable FFI or Wasm ABI for calling imported
+foreign implementations at runtime.
 
 Verified source uses the typed Python subset described in the profile.
 Unsupported Python constructs fail closed. The profile defines ordinary Python

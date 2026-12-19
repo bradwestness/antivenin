@@ -115,8 +115,9 @@ counts under `extensions.measurements`.
 
 ## Python profile
 
-Antivenin implements [VerifiedMark Core 0.2.0](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md)
-and the released [`verifiedmark-python/0.1` profile](https://github.com/bradwestness/verifiedmark/blob/v0.2.1/profiles/python.md). It emits `verifiedmark-report/0.2`
+Antivenin implements [VerifiedMark Core 0.2](https://github.com/bradwestness/verifiedmark/blob/v0.2.4/SPEC.md)
+and the frozen [`verifiedmark-python/0.1` profile](https://github.com/bradwestness/verifiedmark/blob/v0.2.4/profiles/python.md)
+(pinned to `verifiedmark==0.2.4`). It emits `verifiedmark-report/0.2`
 with source locations and concrete inputs on refutation. Unsupported
 constructs are verification errors. See [Core conformance status and checks](CONFORMANCE.md).
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [0.2.0] - 2026-12-18
+
+- Pin `verifiedmark==0.2.4` (`a025b2b8`) for the Core 0.2 reference parser,
+  report validator, 15/15 Python verdict vectors, and shared execution checks
+  (default and `--wide`).
 - Add `--attestations <FILE>` on `antivenin verify` / `check` to accept
   orchestrator receipt bundles alongside sibling `.verified.json` sidecars,
   validate receipts by report schema, profile, and `sha256:`/`blake3:` spec

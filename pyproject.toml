@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "antivenin"
-version = "0.1.3"
+version = "0.2.0"
 description = "VerifiedMark for Python"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Brad Westness" }]
-dependencies = ["blake3>=1.0,<2", "verifiedmark==0.2.0"]
+dependencies = ["blake3>=1.0,<2", "verifiedmark==0.2.4"]
 
 [project.scripts]
 antivenin = "antivenin.cli:main"
