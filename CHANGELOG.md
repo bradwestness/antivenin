@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [0.4.0] - 2026-12-19
+
+- Pin to frozen VerifiedMark `v0.3.0` (`ba12cc5e`, PyPI `verifiedmark==0.3.0`)
+  for `verifiedmark-core/0.3`, `verifiedmark-report/0.3`, and frozen
+  `verifiedmark-python/0.2` (`profile_status: "frozen"`).
 - Target VerifiedMark Core `0.3` (`verifiedmark-core/0.3`), Report `0.3`
   (`verifiedmark-report/0.3`), and `verifiedmark-python/0.2`: emit structured
   per-subject `evidence[]` (`spec`, `spec_digest`, `core`, `profile`,

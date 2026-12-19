@@ -1,12 +1,13 @@
 Welcome to the Antivenin wiki!
 
-**Antivenin** (`v0.3.0`) verifies ordinary typed Python modules against adjacent
+**Antivenin** (`v0.4.0`) verifies ordinary typed Python modules against adjacent
 [VerifiedMark](https://verifiedmark.westness.cc/) (`*.py.v.md`) contracts using
 Z3, with zero decorators or runtime Antivenin imports in application code. It
-implements the frozen [`verifiedmark-python/0.1`](https://github.com/bradwestness/verifiedmark/blob/main/profiles/python.md)
-profile on [VerifiedMark Core 0.2](https://github.com/bradwestness/verifiedmark/blob/v0.2.4/SPEC.md)
-(pinned to `verifiedmark==0.2.4`) and passes all 15/15 Python verdict vectors
-plus the default and `--wide` shared execution checks.
+implements the frozen [`verifiedmark-python/0.2`](https://github.com/bradwestness/verifiedmark/blob/v0.3.0/profiles/python.md)
+profile on [VerifiedMark Core 0.3](https://github.com/bradwestness/verifiedmark/blob/v0.3.0/SPEC.md)
+(pinned to `verifiedmark==0.3.0`), emits `verifiedmark-report/0.3` with
+structured `evidence[]`, and passes all 15/15 Python verdict vectors plus the
+default, `--wide`, and `--probe-03` shared execution checks.
 
 ## Quick start
 
@@ -19,7 +20,7 @@ from [PyPI](https://pypi.org/project/antivenin/) with
 # Run directly from PyPI without installing
 uvx antivenin verify ./src
 
-# Or install Antivenin v0.3.0 from PyPI
+# Or install Antivenin v0.4.0 from PyPI
 pip install antivenin
 antivenin doctor
 antivenin verify ./src --json
@@ -54,14 +55,14 @@ uv run antivenin verify examples --json
 
 ## Documentation
 
-- [Spec format (`verifiedmark-python/0.1`)](Spec-Format) covers native Python
+- [Spec format (`verifiedmark-python/0.2`)](Spec-Format) covers native Python
   signatures, integer widths, dataclass invariants, capability ports, Mermaid
   diagrams, local composition, and pytest integration.
 - [Django Polls case study](Django-Polls) shows how a verified voting policy
   works alongside a database uniqueness constraint.
-- [Canonical Python profile (`profiles/python.md`)](https://github.com/bradwestness/verifiedmark/blob/main/profiles/python.md)
-  is the normative upstream specification for `verifiedmark-python/0.1`.
-- [Conformance status (`v0.2.4`)](https://github.com/bradwestness/antivenin/blob/main/CONFORMANCE.md)
-  details Core 0.2 compliance, 15/15 verdict vectors, and shared execution checks.
+- [Canonical Python profile (`profiles/python.md`)](https://github.com/bradwestness/verifiedmark/blob/v0.3.0/profiles/python.md)
+  is the normative upstream specification for `verifiedmark-python/0.2`.
+- [Conformance status (`v0.3.0`)](https://github.com/bradwestness/antivenin/blob/main/CONFORMANCE.md)
+  details Core 0.3 compliance, 15/15 verdict vectors, and shared execution checks.
 - [PyPI package (`antivenin`)](https://pypi.org/project/antivenin/) and
   [Project site](https://antivenin.westness.cc/).

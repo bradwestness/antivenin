@@ -1,7 +1,7 @@
 # AGENTS.md · Antivenin
 
 Antivenin is a development tool for ordinary Python applications. It implements
-the released `verifiedmark-python/0.1` profile on VerifiedMark Core 0.2, verifies
+the released `verifiedmark-python/0.2` profile on VerifiedMark Core 0.3, verifies
 contracts with Z3, and runs Markdown examples through the CLI and pytest.
 
 ## Repository layout
@@ -31,7 +31,7 @@ contracts with Z3, and runs Markdown examples through the CLI and pytest.
 - Fail closed with explicit diagnostics for unsupported syntax, effects, and
   proof semantics. A solver timeout or unknown result is a failed verification.
 - Reuse the pinned VerifiedMark Core parser and report validator. Emit
-  deterministic `verifiedmark-report/0.2` diagnostics and concrete witnesses.
+  deterministic `verifiedmark-report/0.3` diagnostics and concrete witnesses.
   Use deterministic test inputs and explicit synchronization for race tests.
 - Keep production Python files within 500 lines and Ruff complexity at 10 or
   below. Verified application code should import and run like ordinary Python
@@ -95,7 +95,7 @@ uv run ruff format --check
 uv run ruff check
 uv run pytest -q
 uv run antivenin verify --check-pairs src/antivenin examples conformance --json
-uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.2.4 --require-full
+uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.3.0 --require-full
 uv run --group polls python examples/django-polls/manage.py makemigrations --check --dry-run
 uv run --group polls python examples/django-polls/manage.py test polls --noinput
 ```

@@ -1,11 +1,11 @@
-# Spec format (`verifiedmark-python/0.1`)
+# Spec format (`verifiedmark-python/0.2`)
 
-Antivenin (`v0.3.0`, available on [PyPI](https://pypi.org/project/antivenin/))
-implements the frozen [`verifiedmark-python/0.1`](https://github.com/bradwestness/verifiedmark/blob/main/profiles/python.md)
+Antivenin (`v0.4.0`, available on [PyPI](https://pypi.org/project/antivenin/))
+implements the frozen [`verifiedmark-python/0.2`](https://github.com/bradwestness/verifiedmark/blob/v0.3.0/profiles/python.md)
 language profile on top of
-[VerifiedMark Core 0.2](https://github.com/bradwestness/verifiedmark/blob/v0.2.4/SPEC.md)
-(pinned to `verifiedmark==0.2.4`). It passes all 15/15 Python verdict vectors
-and both the default and `--wide` shared execution suites. See the
+[VerifiedMark Core 0.3](https://github.com/bradwestness/verifiedmark/blob/v0.3.0/SPEC.md)
+(pinned to `verifiedmark==0.3.0`). It passes all 15/15 Python verdict vectors
+and the default, `--wide`, and `--probe-03` shared execution suites. See the
 [Conformance status](https://github.com/bradwestness/antivenin/blob/main/CONFORMANCE.md)
 for the complete audit matrix.
 
@@ -134,10 +134,12 @@ explicitly typed keyword-only capability ports in the function signature:
 | `io` | `write_stdout: Callable[[bytes], None]` | Appends bytes to captured standard output. |
 
 Deterministic scenarios can seed state (`db[7] = 1000`, `db[7] is absent`,
-`clock = "1970-01-01T00:00:00Z"`, `advance_clock(...)`, `seed = 7`) while
-omitting capability port arguments in scenario call rows. Simulations sweep
-seeds and replay the first seed to verify determinism across return values,
-stdout, and virtual port traces.
+`clock = "1970-01-01T00:00:00Z"`, `advance_clock(...)`, `seed = 7`), assert
+cumulative or `in last call` HTTP request counts, and assert modeled Python
+faults with `Then fails with "<fault>"` while omitting capability port
+arguments in scenario call rows. Simulations support per-seed immutable
+`let <ident> = <expr>` bindings and sweep seeds and replay the first seed to
+verify determinism across return values, stdout, and virtual port traces.
 
 ## Mermaid diagrams and local composition
 
@@ -157,7 +159,7 @@ stdout, and virtual port traces.
   `.verified.json` sidecars, and native execution of digest-attested
   import-free `.wasm` binaries over portable `bool`/`i32`/`i64` exports.
 
-## Running Antivenin (`v0.3.0`)
+## Running Antivenin (`v0.4.0`)
 
 Install from [PyPI](https://pypi.org/project/antivenin/) or run directly with
 `uvx`:
@@ -172,8 +174,9 @@ antivenin doctor
 antivenin verify ./src --json
 ```
 
-A refutation emits a `verifiedmark-report/0.2` diagnostic with the failed
-obligation, source location, and concrete counterexample witness.
+Reports conform to `verifiedmark-report/0.3` with structured per-subject
+`evidence[]`; a refutation emits diagnostics with the failed obligation, source
+location, and concrete counterexample witness.
 
 To run Markdown example tables inside pytest, add `-p antivenin.pytest_plugin`
 to `addopts` under `[tool.pytest.ini_options]`. Pytest runs the selected
@@ -182,7 +185,7 @@ checks, diagrams, scenarios, and examples together.
 
 ## Further reading
 
-- [Canonical Python profile (`verifiedmark-python/0.1`)](https://github.com/bradwestness/verifiedmark/blob/main/profiles/python.md)
-- [VerifiedMark Core 0.2 (`v0.2.4`)](https://github.com/bradwestness/verifiedmark/blob/v0.2.4/SPEC.md)
+- [Canonical Python profile (`verifiedmark-python/0.2`)](https://github.com/bradwestness/verifiedmark/blob/v0.3.0/profiles/python.md)
+- [VerifiedMark Core 0.3 (`v0.3.0`)](https://github.com/bradwestness/verifiedmark/blob/v0.3.0/SPEC.md)
 - [Antivenin Core conformance audit](https://github.com/bradwestness/antivenin/blob/main/CONFORMANCE.md)
 - [Antivenin on PyPI](https://pypi.org/project/antivenin/)
