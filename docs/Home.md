@@ -1,6 +1,6 @@
 Welcome to the Antivenin wiki!
 
-**Antivenin** (`v0.2.0`) verifies ordinary typed Python modules against adjacent
+**Antivenin** (`v0.3.0`) verifies ordinary typed Python modules against adjacent
 [VerifiedMark](https://verifiedmark.westness.cc/) (`*.py.v.md`) contracts using
 Z3, with zero decorators or runtime Antivenin imports in application code. It
 implements the frozen [`verifiedmark-python/0.1`](https://github.com/bradwestness/verifiedmark/blob/main/profiles/python.md)
@@ -19,7 +19,7 @@ from [PyPI](https://pypi.org/project/antivenin/) with
 # Run directly from PyPI without installing
 uvx antivenin verify ./src
 
-# Or install Antivenin v0.2.0 from PyPI
+# Or install Antivenin v0.3.0 from PyPI
 pip install antivenin
 antivenin doctor
 antivenin verify ./src --json

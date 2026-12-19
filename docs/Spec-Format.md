@@ -1,6 +1,6 @@
 # Spec format (`verifiedmark-python/0.1`)
 
-Antivenin (`v0.2.0`, available on [PyPI](https://pypi.org/project/antivenin/))
+Antivenin (`v0.3.0`, available on [PyPI](https://pypi.org/project/antivenin/))
 implements the frozen [`verifiedmark-python/0.1`](https://github.com/bradwestness/verifiedmark/blob/main/profiles/python.md)
 language profile on top of
 [VerifiedMark Core 0.2](https://github.com/bradwestness/verifiedmark/blob/v0.2.4/SPEC.md)
@@ -152,11 +152,12 @@ stdout, and virtual port traces.
   outermost-first; descendant specs may only narrow permissions, never widen.
 - **Interfaces, bindings, and imports:** Supports `## Implements` interface
   refinement (modularly verified via interface contracts), `## Bindings`,
-  normal Python local module/record imports under `## Imports`, and attested
+  normal Python local module/record imports under `## Imports`, attested
   cross-profile foreign specs via `--attestations <FILE>` or sibling
-  `.verified.json` sidecars.
+  `.verified.json` sidecars, and native execution of digest-attested
+  import-free `.wasm` binaries over portable `bool`/`i32`/`i64` exports.
 
-## Running Antivenin (`v0.2.0`)
+## Running Antivenin (`v0.3.0`)
 
 Install from [PyPI](https://pypi.org/project/antivenin/) or run directly with
 `uvx`:
