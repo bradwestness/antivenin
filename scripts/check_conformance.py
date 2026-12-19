@@ -10,7 +10,7 @@ from verifiedmark import parse_document, validate_report
 from antivenin import CORE_CONFORMANCE, PROFILE
 from antivenin.verification import parse_spec_file, run
 
-RELEASE = "0.2.0"
+RELEASE = "0.2.4"
 
 
 def check_core_corpus(root: Path) -> tuple[int, list[str]]:
