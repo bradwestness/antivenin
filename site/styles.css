@@ -279,7 +279,7 @@ h2 { font-family: var(--serif); font-size: clamp(1.65rem, 3vw, 2.25rem); line-he
   font-size: 0.98rem;
 }
 
-.band-lead code, .highlight-card code, .examples-strip code, .ecosystem code {
+.band-lead code, .highlight-card code, .examples-strip code {
   padding: 0.08em 0.3em;
   background: #ead9ae;
   font-size: 0.88em;
@@ -453,70 +453,6 @@ h2 { font-family: var(--serif); font-size: clamp(1.65rem, 3vw, 2.25rem); line-he
   flex-wrap: wrap;
   gap: 0.6rem 1.35rem;
 }
-
-/* VerifiedMark Ecosystem Strip */
-.ecosystem {
-  margin-block: clamp(1.25rem, 2.8vw, 1.9rem) clamp(1.25rem, 2.5vw, 1.75rem);
-  padding: clamp(1rem, 2.4vw, 1.35rem);
-  border: 1px solid var(--line);
-  border-left: 4px solid var(--ink);
-  background: var(--ticket);
-  box-shadow: 3px 3px 0 #ddc99e;
-}
-
-.ecosystem-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.35rem 1rem;
-  margin-bottom: 0.8rem;
-}
-
-.ecosystem-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  font-family: var(--serif);
-  font-size: 1.05rem;
-}
-
-.ecosystem-title svg { width: 1.15rem; height: 1.15rem; color: var(--red); }
-.ecosystem-note { font-size: 0.86rem; }
-
-.ecosystem-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-}
-
-.eco-pill {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.4rem;
-  padding: 0.35rem 0.7rem;
-  border: 1px solid var(--line);
-  background: var(--paper);
-  font-size: 0.86rem;
-  text-decoration: none;
-}
-
-.eco-pill span {
-  font-size: 0.76rem;
-  font-weight: 700;
-  color: var(--red);
-}
-
-.eco-pill:hover { border-color: var(--ink); background: #efe0b8; }
-
-.eco-current {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--ticket);
-}
-
-.eco-current span { color: var(--gold); }
-.eco-current:hover { background: var(--deep); }
 
 /* Footer */
 .footer {
