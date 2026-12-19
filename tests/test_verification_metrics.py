@@ -1,10 +1,14 @@
+import io
+import json
 import shutil
+from contextlib import redirect_stdout
 from pathlib import Path
 
 import pytest
 from verifiedmark import validate_report
 
-from antivenin.metrics import Metrics
+from antivenin.cli import main
+from antivenin.metrics import Metrics, completeness_percent
 from antivenin.verification import run
 
 Z3 = shutil.which("z3")
@@ -124,3 +128,110 @@ def test_mutation_equivalence_distinguishes_signed_zero(tmp_path: Path):
     report = run([spec], proof=True, z3=Z3, metrics=Metrics(mutation=True))
     assert report["passed"], report["diagnostics"]
     assert report["summary"]["mutation_completeness"] == {"count": 0, "total": 1}
+
+
+def test_min_coverage_gate_enforces_oracle_floor_threshold_and_short_circuits(tmp_path: Path):
+    assert completeness_percent(0, 0) == 100
+    assert completeness_percent(1, 2) == 50
+    assert completeness_percent(2, 3) == 66
+
+    spec = pair(
+        tmp_path,
+        "def decide(flag: bool, units: int) -> int:\n"
+        "    if flag:\n        return units + 1\n    return units + 0\n",
+        "### `decide(flag: bool, units: int) -> int`\n\n"
+        "- When `flag`, returns `result == units + 1`\n"
+        "- When `not flag`, returns `result == units`\n\n"
+        "| flag | units | returns |\n| --- | --- | --- |\n| true | 1 | 2 |\n",
+    )
+
+    # 1/2 branches = 50%: passes --min-coverage 50.
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        code = main(["verify", "--json", "--min-coverage", "50", str(spec)])
+    assert code == 0
+    ok_report = json.loads(buf.getvalue())
+    assert validate_report(ok_report) == []
+    assert ok_report["passed"] is True
+    assert ok_report["summary"]["branch_coverage"] == {"count": 1, "total": 2}
+
+    # 50% < 51%: fails at stage "coverage" and short-circuits before mutation.
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        code = main(
+            ["verify", "--json", "--min-coverage", "51", "--min-mutation", "100", str(spec)]
+        )
+    assert code == 1
+    fail_report = json.loads(buf.getvalue())
+    assert validate_report(fail_report) == []
+    assert fail_report["passed"] is False
+    assert fail_report["stage"] == "coverage"
+    assert fail_report["summary"]["branch_coverage"] == {"count": 1, "total": 2}
+    assert "mutation_completeness" not in fail_report["summary"]
+    [issue] = fail_report["diagnostics"]
+    assert issue["stage"] == "coverage"
+    assert issue["witness"]["kind"] == "coverage"
+    assert issue["witness"]["expected"] == 51
+    assert issue["witness"]["actual"] == 50
+
+
+def test_branchless_function_has_100_percent_coverage(tmp_path: Path):
+    spec = pair(
+        tmp_path,
+        "def inc(n: int) -> int:\n    return n + 1\n",
+        "### `inc(n: int) -> int`\n\n- Returns `result == n + 1`\n",
+    )
+    report = run([spec], proof=True, z3=Z3, metrics=Metrics(min_coverage=100))
+    assert report["passed"], report["diagnostics"]
+    assert validate_report(report) == []
+    assert report["summary"]["branch_coverage"] == {"count": 0, "total": 0}
+
+
+def test_min_mutation_gate_reports_witness_and_counts_outside_given_kills(tmp_path: Path):
+    # Surviving mutant when only weak postcondition exists (units + 1 -> units - 1 still >= 0).
+    weak = pair(
+        tmp_path,
+        "def decide(units: int) -> int:\n    return units + 1\n",
+        "### `decide(units: int) -> int`\n\n- Given `units >= 1`\n- Returns `result >= 0`\n",
+    )
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        code = main(["verify", "--json", "--min-mutation", "100", str(weak)])
+    assert code == 1
+    fail_report = json.loads(buf.getvalue())
+    assert validate_report(fail_report) == []
+    assert fail_report["passed"] is False
+    assert fail_report["stage"] == "mutation"
+    assert fail_report["summary"]["mutation_completeness"] == {"count": 0, "total": 1}
+    [issue] = fail_report["diagnostics"]
+    assert issue["stage"] == "mutation"
+    assert issue["target"] == "decide"
+    assert issue["witness"]["kind"] == "mutation"
+    assert issue["witness"]["expected"] == 100
+    assert issue["witness"]["actual"] == 0
+    assert "units" in issue["witness"]["inputs"]
+
+    # Concrete case outside Given kills the mutant per SPEC.md §12 and passes --min-mutation 100.
+    outside_given = pair(
+        tmp_path,
+        "def decide(units: int) -> int:\n    return units + units\n",
+        "### `decide(units: int) -> int`\n\n"
+        "- Given `units == 0`\n- Returns `result == 0`\n\n"
+        "| units | returns |\n| --- | --- |\n| 1 | 2 |\n",
+    )
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        code = main(["verify", "--json", "--min-mutation", "100", str(outside_given)])
+    assert code == 0
+    ok_report = json.loads(buf.getvalue())
+    assert validate_report(ok_report) == []
+    assert ok_report["passed"] is True
+    assert ok_report["summary"]["mutation_completeness"] == {"count": 1, "total": 1}
+
+
+def test_cli_rejects_out_of_range_percentage_flags():
+    for flag in ("--min-coverage", "--min-mutation"):
+        for bad in ("-1", "101"):
+            with pytest.raises(SystemExit) as exc:
+                main(["verify", flag, bad])
+            assert exc.value.code == 2

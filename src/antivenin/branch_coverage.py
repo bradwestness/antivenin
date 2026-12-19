@@ -31,25 +31,29 @@ def checked_codes(modules: list["CheckedModule"]):
         pending.extend(module.children.values())
         pending.extend(module.linked_modules)
         if module.expected is None:
-            yield module.code
+            yield module.path, module.code
 
 
 class BranchCoverage:
     def __init__(self, modules: list["CheckedModule"]):
-        self.expected = {}
-        self.by_object = {}
-        equivalent = {}
+        self.expected: dict[int, dict[int, set[int]]] = {}
+        self.specs: dict[int, Path] = {}
+        self.by_object: dict[int, int] = {}
+        equivalent: dict[tuple[Path, CodeType], int] = {}
         to_scan = list(checked_codes(modules))
         while to_scan:
-            code = to_scan.pop()
+            spec_path, code = to_scan.pop()
             if code.co_name == "__annotate__" or id(code) in self.by_object:
                 continue
             key = (Path(code.co_filename).resolve(), code)
             if key not in equivalent:
                 index = equivalent[key] = len(equivalent)
                 self.expected[index] = branches(code)
+                self.specs[index] = spec_path
             self.by_object[id(code)] = equivalent[key]
-            to_scan.extend(item for item in code.co_consts if isinstance(item, CodeType))
+            to_scan.extend(
+                (spec_path, item) for item in code.co_consts if isinstance(item, CodeType)
+            )
         self.observed: set[tuple[int, int, int]] = set()
 
     def trace(self, frame: FrameType, event: str, arg):
@@ -84,3 +88,15 @@ class BranchCoverage:
     @property
     def total(self) -> int:
         return sum(len(targets) for edges in self.expected.values() for targets in edges.values())
+
+    def uncovered_spec(self) -> Path | None:
+        uncovered = [
+            self.specs[index]
+            for index, edges in self.expected.items()
+            if any(
+                (index, origin, target) not in self.observed
+                for origin, targets in edges.items()
+                for target in targets
+            )
+        ]
+        return min(uncovered, key=str) if uncovered else None

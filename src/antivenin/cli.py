@@ -56,9 +56,23 @@ def _parser() -> argparse.ArgumentParser:
                 "--coverage", action="store_true", help="Measure checked branch coverage."
             )
             target.add_argument(
+                "--min-coverage",
+                type=_percentage,
+                default=None,
+                metavar="PCT",
+                help="Enforce a minimum checked branch coverage percentage (0-100).",
+            )
+            target.add_argument(
                 "--mutation",
                 action="store_true",
                 help="Measure deterministic mutation completeness.",
+            )
+            target.add_argument(
+                "--min-mutation",
+                type=_percentage,
+                default=None,
+                metavar="PCT",
+                help="Enforce a minimum mutation completeness percentage (0-100).",
             )
             target.add_argument(
                 "--cache-dir", type=Path, help="Reuse proofs in a trusted local cache directory."
@@ -126,7 +140,23 @@ def _serve(args: argparse.Namespace) -> int:
 
 
 def _metrics(args: argparse.Namespace) -> Metrics | None:
-    return Metrics(args.coverage, args.mutation) if args.coverage or args.mutation else None
+    coverage = args.coverage or args.min_coverage is not None
+    mutation = args.mutation or args.min_mutation is not None
+    if not coverage and not mutation:
+        return None
+    return Metrics(
+        coverage=coverage,
+        mutation=mutation,
+        min_coverage=args.min_coverage,
+        min_mutation=args.min_mutation,
+    )
+
+
+def _percentage(raw: str) -> int:
+    value = int(raw)
+    if not 0 <= value <= 100:
+        raise argparse.ArgumentTypeError("Percentage must be from 0 to 100.")
+    return value
 
 
 def _verification_solver(args: argparse.Namespace) -> Solver:

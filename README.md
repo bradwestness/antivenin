@@ -111,7 +111,9 @@ Coverage counts conditional bytecode edges exercised by the declared examples,
 scenarios, fuzz cases, and simulations. Mutation checks sample up to 16
 deterministic edits per standalone pure module. The report counts killed and
 surviving mutants after filtering equivalents, with skipped and truncated
-counts under `extensions.measurements`.
+counts under `extensions.measurements`. Pass `--min-coverage <PCT>` or
+`--min-mutation <PCT>` to enforce minimum completeness thresholds at the
+canonical `coverage` and `mutation` pipeline stages.
 
 ## Python profile
 

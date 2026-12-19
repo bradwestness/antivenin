@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -31,6 +31,7 @@ class LinkedDependencies:
     sources: dict[str, set[str]]
     foreign: frozenset[str]
     sequence_targets: tuple[SequenceTarget, ...]
+    foreign_runtimes: dict[str, dict[str, Callable]] = field(default_factory=dict)
 
 
 def collect_records(modules) -> Records:
@@ -79,6 +80,7 @@ def link_dependencies(
     imports: dict[str, dict[str, Callee]] = {}
     sources: dict[str, set[str]] = {}
     foreign: set[str] = set()
+    foreign_runtimes: dict[str, dict[str, Callable]] = {}
     seq_targets: list[SequenceTarget] = []
     constants = local_constants or {}
     for alias, link in graph.links.get(path.resolve(), {}).items():
@@ -87,11 +89,23 @@ def link_dependencies(
             imports[alias] = foreign_exports(target.document)
             sources[alias] = foreign_import_sources(target.path, graph.root, alias)
             foreign.add(alias)
-            seq_targets.append(
-                SequenceTarget(
-                    link.contract.document.name, alias, {}, FixtureData(target.path, {}), True
+            if target.foreign_runtime is not None:
+                foreign_runtimes[alias] = target.foreign_runtime
+                seq_targets.append(
+                    SequenceTarget(
+                        link.contract.document.name,
+                        alias,
+                        target.foreign_specs,
+                        FixtureData(target.path, constants_for(target.document)),
+                        False,
+                    )
                 )
-            )
+            else:
+                seq_targets.append(
+                    SequenceTarget(
+                        link.contract.document.name, alias, {}, FixtureData(target.path, {}), True
+                    )
+                )
             continue
         checked = linked.get(target.path) or check_linked_module(target, graph, check_module_fn)
         linked[target.path] = checked
@@ -118,7 +132,13 @@ def link_dependencies(
             if target.path != path.resolve() and target.path not in linked:
                 linked[target.path] = check_linked_module(target, graph, check_module_fn)
     return LinkedDependencies(
-        children, list(linked.values()), imports, sources, frozenset(foreign), tuple(seq_targets)
+        children,
+        list(linked.values()),
+        imports,
+        sources,
+        frozenset(foreign),
+        tuple(seq_targets),
+        foreign_runtimes,
     )
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -11,12 +12,19 @@ from typing import TYPE_CHECKING
 from verifiedmark import SpecDocument, parse_document
 from verifiedmark.syntax import is_safe_relative_path
 
-from .attestations import AttestationBundle, attest, foreign_profile, load_attestations
-from .document import MarkdownAdapter, adapt, declared_capabilities
+from .attestations import (
+    AttestationBundle,
+    attest,
+    foreign_function_specs,
+    foreign_profile,
+    load_attestations,
+)
+from .document import FunctionSpec, MarkdownAdapter, adapt, declared_capabilities
 from .errors import VerificationError
 from .manifests import ancestor_directories, effective_document, workspace_root
 from .overflow_policy import narrower_overflow
 from .preflight import validate_executable_syntax
+from .wasm_runtime import bind_wasm_exports
 
 if TYPE_CHECKING:
     from .verification import CheckedModule
@@ -49,6 +57,8 @@ class Dependency:
     markdown: MarkdownAdapter | None
     capabilities: frozenset[str]
     digest: str = ""
+    foreign_runtime: dict[str, Callable] | None = None
+    foreign_specs: dict[str, FunctionSpec] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -311,12 +321,19 @@ def load_foreign(
         for kind in (fn.return_type, *(param.type for param in fn.parameters))
     ):
         raise problem("Foreign exports must use portable Core types.")
-    attest(path, raw, workspace, profile_id, bundle)
+    wasm = attest(path, raw, workspace, profile_id, bundle)
     capabilities = frozenset(document.permissions.capabilities) - {
         "pure",
         *document.permissions.denied,
     }
-    return Dependency(path, document, None, capabilities, hashlib.sha256(raw).hexdigest())
+    digest = hashlib.sha256(raw).hexdigest()
+    foreign_runtime = None
+    foreign_specs: dict[str, FunctionSpec] = {}
+    if wasm is not None:
+        foreign_specs = foreign_function_specs(document)
+        foreign_runtime = bind_wasm_exports(wasm.module, foreign_specs, wasm.path.name)
+        digest = f"{digest}:{wasm.digest}"
+    return Dependency(path, document, None, capabilities, digest, foreign_runtime, foreign_specs)
 
 
 def is_portable(kind: str) -> bool:

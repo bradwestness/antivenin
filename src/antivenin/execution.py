@@ -110,7 +110,14 @@ def module_namespace(module: CheckedModule, checked: dict | None = None) -> dict
         checked = {}
     if namespace := checked.get(module.path.resolve()):
         return namespace
-    imports = {alias: ForeignNamespace(alias) for alias in module.foreign_imports}
+    imports = {
+        alias: (
+            SimpleNamespace(**module.foreign_runtimes[alias])
+            if alias in module.foreign_runtimes
+            else ForeignNamespace(alias)
+        )
+        for alias in module.foreign_imports
+    }
     for alias, child in module.children.items():
         namespace = module_namespace(child, checked)
         imports[alias] = SimpleNamespace(**{name: namespace[name] for name in child.exports})
@@ -150,6 +157,7 @@ def run_sequences(module: CheckedModule) -> tuple[int, Diagnostic | None]:
     imported = {
         alias: module_namespace(child, checked) for alias, child in module.imported_modules.items()
     }
+    imported.update(module.foreign_runtimes)
     for count, sequence in enumerate(module.sequences, 1):
         if issue := run_sequence(sequence, namespace, str(module.path), imported):
             return count, issue

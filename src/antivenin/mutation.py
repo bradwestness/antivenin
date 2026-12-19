@@ -37,6 +37,13 @@ class MutationInput:
     specs: tuple[FunctionSpec, ...]
 
 
+@dataclass(frozen=True)
+class SurvivingMutant:
+    spec: str
+    function: str
+    inputs: dict | None = None
+
+
 @dataclass
 class MutationStats:
     killed: int = 0
@@ -111,29 +118,30 @@ def compile_mutant(module: "CheckedModule", data: MutationInput, source: bytes):
 
 def classify(
     module: "CheckedModule", candidate: "CheckedModule", name: str, z3: SolverInput
-) -> str:
+) -> tuple[str, SurvivingMutant | None]:
     _, issue = verify_module(candidate, z3)
     if issue is not None:
-        return "killed" if issue.witness is not None else "skipped"
+        return ("killed" if issue.witness is not None else "skipped"), None
 
     concrete = concrete_failure(candidate, z3)
     if concrete is not None:
-        return concrete
+        return concrete, None
 
     original = module.exports[name].result
     changed = candidate.exports[name].result
     if original.sort is NoneType:
-        return "equivalent"
+        return "equivalent", None
     base = module.proofs[name]
     equality = Term(bool, f"(= {original.smt} {changed.smt})")
     equivalence = replace(base, obligations=[Obligation(equality, None)])
     difference = prove(equivalence, z3, str(module.path), name)
     if difference is None:
-        return "equivalent"
+        return "equivalent", None
     if difference.witness is None:
-        return "skipped"
+        return "skipped", None
 
-    return "survived"
+    inputs = difference.witness.get("inputs") if isinstance(difference.witness, dict) else None
+    return "survived", SurvivingMutant(str(module.path), name, inputs)
 
 
 def concrete_failure(candidate: "CheckedModule", z3: SolverInput) -> str | None:
@@ -151,10 +159,13 @@ def concrete_failure(candidate: "CheckedModule", z3: SolverInput) -> str | None:
     return "killed" if checked.diagnostics else None
 
 
-def measure_mutation(modules: list["CheckedModule"], z3: SolverInput) -> MutationStats:
+def measure_mutation_details(
+    modules: list["CheckedModule"], z3: SolverInput
+) -> tuple[MutationStats, list[SurvivingMutant]]:
     if isinstance(z3, Solver):
         z3 = replace(z3, cache=None, cache_scope="")
     stats = MutationStats()
+    survivors: list[SurvivingMutant] = []
     for module in modules:
         if (data := module.mutation) is None:
             stats.ineligible_modules += 1
@@ -162,10 +173,19 @@ def measure_mutation(modules: list["CheckedModule"], z3: SolverInput) -> Mutatio
         for name, source in mutants(data.source, module.exports.keys(), stats):
             try:
                 candidate = compile_mutant(module, data, source)
-                outcome = (
-                    classify(module, candidate, name, z3) if candidate is not None else "skipped"
+                outcome, survivor = (
+                    classify(module, candidate, name, z3)
+                    if candidate is not None
+                    else ("skipped", None)
                 )
             except VerificationError:
-                outcome = "skipped"
+                outcome, survivor = "skipped", None
             setattr(stats, outcome, getattr(stats, outcome) + 1)
+            if survivor is not None:
+                survivors.append(survivor)
+    return stats, survivors
+
+
+def measure_mutation(modules: list["CheckedModule"], z3: SolverInput) -> MutationStats:
+    stats, _ = measure_mutation_details(modules, z3)
     return stats
