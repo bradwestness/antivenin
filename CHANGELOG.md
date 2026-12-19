@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Add a zero-dependency pure-Python WebAssembly 1.0 binary decoder and
+  stack-machine evaluator for import-free `.wasm` modules over portable `bool`,
+  `i32`, and `i64` exports; validate sibling `.wasm` binaries against
+  `extensions.artifact_digests` (`sha256:` or `blake3:`) at `dependencies`
+  (failing closed on missing, stale, substituted, or workspace-escaping
+  artifacts) and execute imported Wasm exports natively across examples,
+  scenarios, fuzzing, Mermaid sequences, and simulations.
+- Add opt-in `--min-coverage <PCT>` and `--min-mutation <PCT>` enforcement
+  thresholds on `antivenin verify`, emitting canonical `stage: "coverage"` and
+  `stage: "mutation"` diagnostics with `witness.kind` and `summary` completeness
+  telemetry conforming to `verifiedmark-report/0.2` (`SPEC.md` §12,
+  `ORACLE.md` §1.3 #4).
+- Skip heavy Python/Z3/Django CI steps on docs-, site-, and prose-only pull
+  requests while keeping required status checks green and always running full CI
+  on pushes and `*.v.md`/code changes.
+
 ## [0.2.0] - 2026-12-18
 
 - Pin `verifiedmark==0.2.4` (`a025b2b8`) for the Core 0.2 reference parser,

@@ -1,6 +1,7 @@
 """Connect the Core parser, static checker, proof engine, and example runner."""
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import CodeType
@@ -81,6 +82,7 @@ class CheckedModule:
     named_exports: dict[tuple[str, str], dict[str, Callee]] = field(default_factory=dict)
     imported_modules: dict[str, "CheckedModule"] = field(default_factory=dict)
     foreign_imports: frozenset[str] = field(default_factory=frozenset)
+    foreign_runtimes: dict[str, dict[str, Callable]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -348,8 +350,14 @@ def read_and_check_module(
         named_exports=named_exports,
         imported_modules=children,
         foreign_imports=foreign_used,
+        foreign_runtimes=deps.foreign_runtimes,
         mutation=None
-        if native or capabilities or linked or foreign_used or document.implements
+        if native
+        or capabilities
+        or linked
+        or foreign_used
+        or document.implements
+        or expected is not None
         else MutationInput(module.source, tuple(specs)),
     ), []
 
