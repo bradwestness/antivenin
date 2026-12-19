@@ -105,19 +105,44 @@ def _wasm_receipt(
     *,
     algorithm: str = "sha256",
     tool_name: str = "terrane",
+    overflow: str = "checked",
+    abi: str = "wasm-core-v1",
+    eligible: bool = True,
+    checked_inputs: dict[str, bytes] | None = None,
 ) -> dict:
     def _hash(raw: bytes) -> str:
         if algorithm == "blake3":
             return f"blake3:{blake3(raw).hexdigest()}"
         return f"sha256:{hashlib.sha256(raw).hexdigest()}"
 
-    extensions: dict[str, object] = {}
+    spec_digest = _hash(spec_raw)
+    inputs = (
+        {k: _hash(v) for k, v in checked_inputs.items()}
+        if checked_inputs is not None
+        else {spec_key: spec_digest}
+    )
+    evidence_entry: dict[str, object] = {
+        "spec": spec_key,
+        "spec_digest": spec_digest,
+        "core": "verifiedmark-core/0.3",
+        "profile": "verifiedmark-wasm/0.3",
+        "effective_policy": {
+            "permissions": {"mode": "only", "capabilities": ["pure"]},
+            "overflow": overflow,
+        },
+        "checked_inputs": inputs,
+        "eligible": eligible,
+    }
     if wasm_key is not None and wasm_raw is not None:
-        extensions["artifact_digests"] = {wasm_key: _hash(wasm_raw)}
+        evidence_entry["artifact"] = {
+            "path": wasm_key,
+            "digest": _hash(wasm_raw),
+            "abi": abi,
+        }
     return {
-        "schema_version": "verifiedmark-report/0.2",
-        "profile": "verifiedmark-wasm/0.2",
-        "tool": {"name": tool_name, "version": "0.2.0"},
+        "schema_version": "verifiedmark-report/0.3",
+        "profile": "verifiedmark-wasm/0.3",
+        "tool": {"name": tool_name, "version": "0.3.0"},
         "passed": True,
         "stage": "ok",
         "message": "Verified 1 spec(s).",
@@ -131,8 +156,8 @@ def _wasm_receipt(
             "simulations_run": 0,
         },
         "diagnostics": [],
-        "digests": {spec_key: _hash(spec_raw)},
-        "extensions": extensions,
+        "digests": {spec_key: spec_digest},
+        "evidence": [evidence_entry],
     }
 
 
@@ -436,8 +461,46 @@ class WasmFederationTests(unittest.TestCase):
         self.assertEqual(escaped["stage"], "dependencies")
         wasm_file.unlink()
 
-        # 6. Restore good wasm, mutate spec -> fails closed at dependencies.
+        # 6. Restore good wasm, reject bad ABI, ineligible, policy mismatch, and mutated spec.
         wasm_file.write_bytes(good_wasm)
+        bad_abi = _wasm_receipt(
+            "native.wasm.v.md",
+            native_spec.read_bytes(),
+            "native.wasm",
+            good_wasm,
+            abi="unknown-abi",
+        )
+        bad_abi_bundle = self.write(
+            "bad-abi.json", json.dumps([{"spec": "native.wasm.v.md", "report": bad_abi}])
+        )
+        abi_err = self.check(consumer_spec, attestations=bad_abi_bundle)
+        self.assertEqual(abi_err["stage"], "dependencies")
+        self.assertIn("ABI", abi_err["diagnostics"][0]["message"])
+
+        inelig = _wasm_receipt(
+            "native.wasm.v.md", native_spec.read_bytes(), "native.wasm", good_wasm, eligible=False
+        )
+        inelig_bundle = self.write(
+            "inelig.json", json.dumps([{"spec": "native.wasm.v.md", "report": inelig}])
+        )
+        self.assertEqual(
+            self.check(consumer_spec, attestations=inelig_bundle)["stage"], "dependencies"
+        )
+
+        bad_pol = _wasm_receipt(
+            "native.wasm.v.md",
+            native_spec.read_bytes(),
+            "native.wasm",
+            good_wasm,
+            overflow="unbounded",
+        )
+        bad_pol_bundle = self.write(
+            "bad-pol.json", json.dumps([{"spec": "native.wasm.v.md", "report": bad_pol}])
+        )
+        self.assertEqual(
+            self.check(consumer_spec, attestations=bad_pol_bundle)["stage"], "dependencies"
+        )
+
         native_spec.write_text(native_spec.read_text(encoding="utf-8") + "\n", encoding="utf-8")
         mutated_spec = self.check(consumer_spec, attestations=bundle)
         self.assertEqual(mutated_spec["stage"], "dependencies")
@@ -463,7 +526,13 @@ class WasmFederationTests(unittest.TestCase):
         self.write(
             "bad.wasm.v.md.verified.json",
             json.dumps(
-                _wasm_receipt("bad.wasm.v.md", native_spec.read_bytes(), "bad.wasm", wrong_sig_wasm)
+                _wasm_receipt(
+                    "bad.wasm.v.md",
+                    native_spec.read_bytes(),
+                    "bad.wasm",
+                    wrong_sig_wasm,
+                    overflow="unbounded",
+                )
             ),
         )
         consumer = self.write(

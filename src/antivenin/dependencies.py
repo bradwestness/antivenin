@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,6 +15,7 @@ from verifiedmark.syntax import is_safe_relative_path
 from .attestations import (
     AttestationBundle,
     attest,
+    compatible_foreign_overflow,
     foreign_function_specs,
     foreign_profile,
     load_attestations,
@@ -59,6 +60,7 @@ class Dependency:
     digest: str = ""
     foreign_runtime: dict[str, Callable] | None = None
     foreign_specs: dict[str, FunctionSpec] = field(default_factory=dict)
+    wasm_digest: str = ""
 
 
 @dataclass(frozen=True)
@@ -123,7 +125,14 @@ class Dependencies:
             raise problem(
                 f"Import of {target.document.name!r} violates capability attenuation.", line
             )
-        if not narrower_overflow(owner.document.limits.overflow, target.document.limits.overflow):
+        overflow_ok = (
+            compatible_foreign_overflow(
+                owner.document.limits.overflow, target.document.limits.overflow
+            )
+            if target.markdown is None
+            else narrower_overflow(owner.document.limits.overflow, target.document.limits.overflow)
+        )
+        if not overflow_ok:
             raise problem(
                 f"Import of {target.document.name!r} violates the overflow ceiling.", line
             )
@@ -321,19 +330,34 @@ def load_foreign(
         for kind in (fn.return_type, *(param.type for param in fn.parameters))
     ):
         raise problem("Foreign exports must use portable Core types.")
-    wasm = attest(path, raw, workspace, profile_id, bundle)
-    capabilities = frozenset(document.permissions.capabilities) - {
+    attested = attest(path, raw, workspace, profile_id, bundle)
+    if not narrower_overflow(document.limits.overflow, attested.overflow):
+        raise problem(
+            f"Federation evidence overflow {attested.overflow!r} widens {path.name!r}'s limit."
+        )
+    spec_caps = frozenset(document.permissions.capabilities) - {
         "pure",
         *document.permissions.denied,
     }
+    if document.permissions.mode == "only" and attested.capabilities - spec_caps:
+        raise problem(
+            f"Federation evidence permissions widen {path.name!r}'s declared capabilities."
+        )
+    document = replace(document, limits=replace(document.limits, overflow=attested.overflow))
+    capabilities = attested.capabilities
     digest = hashlib.sha256(raw).hexdigest()
     foreign_runtime = None
     foreign_specs: dict[str, FunctionSpec] = {}
-    if wasm is not None:
+    wasm_digest = ""
+    if attested.wasm is not None:
         foreign_specs = foreign_function_specs(document)
-        foreign_runtime = bind_wasm_exports(wasm.module, foreign_specs, wasm.path.name)
-        digest = f"{digest}:{wasm.digest}"
-    return Dependency(path, document, None, capabilities, digest, foreign_runtime, foreign_specs)
+        foreign_runtime = bind_wasm_exports(
+            attested.wasm.module, foreign_specs, attested.wasm.path.name
+        )
+        wasm_digest = attested.wasm.digest
+    return Dependency(
+        path, document, None, capabilities, digest, foreign_runtime, foreign_specs, wasm_digest
+    )
 
 
 def is_portable(kind: str) -> bool:

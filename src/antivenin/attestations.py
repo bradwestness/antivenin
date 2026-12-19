@@ -10,7 +10,9 @@ from pathlib import Path
 from types import NoneType
 
 from verifiedmark import SpecDocument, validate_report
+from verifiedmark.syntax import is_safe_relative_path
 
+from . import CORE
 from .constants import constants_for
 from .document import FunctionSpec
 from .errors import VerificationError
@@ -19,13 +21,15 @@ from .value_types import IntWidth, Sort
 from .wasm_binary import WasmDecodeError, WasmModule, decode_wasm
 
 FOREIGN: dict[str, tuple[str, str]] = {
-    ".rs.v.md": ("rust", "verifiedmark-rust/0.2"),
-    ".cs.v.md": ("dotnet", "verifiedmark-dotnet/0.2"),
-    ".wasm.v.md": ("wasm", "verifiedmark-wasm/0.2"),
-    ".trn.v.md": ("wasm", "verifiedmark-wasm/0.2"),
-    ".go.v.md": ("core", "verifiedmark-go/0.1"),
-    ".ts.v.md": ("core", "verifiedmark-ts/0.1"),
+    ".rs.v.md": ("rust", "verifiedmark-rust/0.3"),
+    ".cs.v.md": ("dotnet", "verifiedmark-dotnet/0.3"),
+    ".wasm.v.md": ("wasm", "verifiedmark-wasm/0.3"),
+    ".trn.v.md": ("wasm", "verifiedmark-wasm/0.3"),
+    ".go.v.md": ("core", "verifiedmark-go/0.2"),
+    ".ts.v.md": ("core", "verifiedmark-ts/0.2"),
 }
+
+SUPPORTED_WASM_ABIS = frozenset({"wasm-core-v1", "wasm-core-i64"})
 
 FOREIGN_SORTS: dict[str, Sort] = {
     "bool": bool,
@@ -44,6 +48,13 @@ class AttestedWasm:
     path: Path
     digest: str
     module: WasmModule
+
+
+@dataclass(frozen=True)
+class AttestedForeign:
+    overflow: str
+    capabilities: frozenset[str]
+    wasm: AttestedWasm | None = None
 
 
 @dataclass(frozen=True)
@@ -118,66 +129,147 @@ def foreign_import_sources(path: Path, root: Path, alias: str) -> set[str]:
     return {alias, "." + alias, dotted, bare, "." + bare}
 
 
+def compatible_foreign_overflow(owner: str, target: str) -> bool:
+    return owner == target or (owner == "unbounded" and target == "checked")
+
+
 def attest(
     path: Path,
     raw: bytes,
     workspace: Path,
     profile: str,
     bundle: AttestationBundle | None = None,
-) -> AttestedWasm | None:
+) -> AttestedForeign:
     bundled = bundle.find(path, workspace) if bundle is not None else None
     if bundled is not None:
         spec_key, report = bundled
+        receipt_base = bundle.base
     else:
         spec_key, report = "", _load_sidecar(path, workspace)
-    digests = attested_digests(report, path, profile)
-    digest = _select_digest(digests, path, workspace, spec_key)
-    _verify_digest(digest, raw, path)
-    if profile == "verifiedmark-wasm/0.2":
-        return _attested_wasm_artifact(report, path, workspace, spec_key)
-    return None
+        receipt_base = path.parent
+    _validate_receipt(report, path, profile)
+    entry = _select_evidence(report["evidence"], path, receipt_base, workspace, spec_key)
+    _verify_evidence_header(entry, path, raw, profile)
+    if digests := report.get("digests"):
+        digest = _select_digest(digests, path, workspace, spec_key)
+        if digest:
+            _verify_digest(digest, raw, path)
+    _verify_checked_inputs(entry["checked_inputs"], path, receipt_base, workspace)
+    overflow, capabilities = _effective_policy(entry["effective_policy"], path)
+    wasm = (
+        _attested_wasm_artifact(entry, path, receipt_base, workspace)
+        if profile == "verifiedmark-wasm/0.3"
+        else None
+    )
+    return AttestedForeign(overflow=overflow, capabilities=capabilities, wasm=wasm)
 
 
-def _wasm_key(spec_key: str) -> str:
-    if not spec_key:
-        return ""
-    normalized = spec_key.replace("\\", "/")
-    for suffix in (".wasm.v.md", ".trn.v.md"):
-        if normalized.endswith(suffix):
-            return normalized.removesuffix(suffix) + ".wasm"
-    return ""
+def _select_evidence(
+    evidence: list[dict], path: Path, receipt_base: Path, workspace: Path, spec_key: str
+) -> dict:
+    matches = [
+        item
+        for item in evidence
+        if _matches_spec(item["spec"], path, receipt_base, workspace)
+        or (spec_key and item["spec"] == spec_key)
+    ]
+    if not matches:
+        raise _problem(f"Missing federation evidence for {path.name!r}.")
+    if len(matches) > 1:
+        raise _problem(f"Ambiguous federation evidence for {path.name!r}.")
+    return matches[0]
 
 
-def _read_confined_artifact(wasm_path: Path, workspace: Path) -> bytes:
-    try:
-        resolved = wasm_path.resolve(strict=True)
-    except (OSError, RuntimeError) as error:
-        raise _problem(f"Missing or unsafe Wasm artifact {wasm_path.name!r}.") from error
-    if not resolved.is_relative_to(workspace) or not resolved.is_file():
-        raise _problem(f"Missing or unsafe Wasm artifact {wasm_path.name!r}.")
-    try:
-        return resolved.read_bytes()
-    except OSError as error:
-        raise _problem(f"Could not read Wasm artifact {wasm_path.name!r}.") from error
+def _verify_evidence_header(entry: dict, path: Path, raw: bytes, profile: str) -> None:
+    if entry["eligible"] is not True:
+        raise _problem(f"Ineligible federation evidence for {path.name!r}.")
+    if entry["core"] != CORE:
+        raise _problem(
+            f"Unsupported Core version {entry['core']!r} in federation evidence for {path.name!r}."
+        )
+    if entry["profile"] != profile:
+        raise _problem(
+            f"Mismatched profile {entry['profile']!r} in federation evidence for {path.name!r}."
+        )
+    _verify_digest(entry["spec_digest"], raw, path)
+
+
+def _effective_policy(policy: dict, path: Path) -> tuple[str, frozenset[str]]:
+    overflow = policy["overflow"]
+    perms = policy["permissions"]
+    mode = perms["mode"]
+    if mode == "unspecified":
+        raise _problem(f"Unspecified effective permissions in evidence for {path.name!r}.")
+    declared = {cap.lower() for cap in perms["capabilities"]}
+    denied = {cap.lower() for cap in perms.get("denied", ())}
+    if declared == {"pure"}:
+        capabilities: frozenset[str] = frozenset()
+    elif "pure" in declared:
+        raise _problem(f"Invalid permissions in evidence for {path.name!r}.")
+    else:
+        capabilities = frozenset(declared - denied)
+    return overflow, capabilities
+
+
+def _resolve_confined_input(
+    raw_rel: str, receipt_base: Path, spec_dir: Path, workspace: Path, kind: str
+) -> Path:
+    if not is_safe_relative_path(raw_rel, allow_parent=True):
+        raise _problem(f"Unsafe {kind} path {raw_rel!r}.")
+    normalized = raw_rel.replace("\\", "/")
+    for root in (workspace, receipt_base, spec_dir):
+        candidate = root / normalized
+        if not (candidate.exists() or candidate.is_symlink()):
+            continue
+        try:
+            resolved = candidate.resolve(strict=True)
+        except (OSError, RuntimeError) as error:
+            raise _problem(f"Missing or unsafe {kind} {raw_rel!r}.") from error
+        if resolved.is_relative_to(workspace) and resolved.is_file():
+            return resolved
+        raise _problem(f"Missing or unsafe {kind} {raw_rel!r}.")
+    raise _problem(f"Missing or unsafe {kind} {raw_rel!r}.")
+
+
+def _verify_checked_inputs(
+    checked_inputs: dict, path: Path, receipt_base: Path, workspace: Path
+) -> None:
+    if not checked_inputs:
+        raise _problem(f"Federation evidence for {path.name!r} has empty checked_inputs.")
+    for rel, expected in checked_inputs.items():
+        resolved = _resolve_confined_input(
+            rel, receipt_base, path.parent, workspace, "checked input"
+        )
+        try:
+            content = resolved.read_bytes()
+        except OSError as error:
+            raise _problem(f"Could not read checked input {rel!r}.") from error
+        _verify_digest(expected, content, resolved, label="Checked input")
 
 
 def _attested_wasm_artifact(
-    report: dict, path: Path, workspace: Path, spec_key: str
+    entry: dict, path: Path, receipt_base: Path, workspace: Path
 ) -> AttestedWasm | None:
-    extensions = report.get("extensions") or {}
-    wasm_path = path.with_name(strip_foreign_suffix(path.name) + ".wasm")
-    has_digests = "artifact_digests" in extensions
-    sibling_present = wasm_path.exists() or wasm_path.is_symlink()
-    if not has_digests and not sibling_present:
+    artifact = entry.get("artifact")
+    sibling = path.with_name(strip_foreign_suffix(path.name) + ".wasm")
+    if artifact is None:
+        if sibling.exists() or sibling.is_symlink():
+            raise _problem(f"Missing artifact digest in federation evidence for {sibling.name!r}.")
         return None
-    artifact_digests = extensions.get("artifact_digests")
-    if not isinstance(artifact_digests, dict):
-        raise _problem(f"Missing or invalid artifact digest for {wasm_path.name!r}.")
-    expected = _select_digest(artifact_digests, wasm_path, workspace, _wasm_key(spec_key))
-    if not expected:
-        raise _problem(f"Missing artifact digest for {wasm_path.name!r}.")
-    raw = _read_confined_artifact(wasm_path, workspace)
-    _verify_digest(expected, raw, wasm_path)
+    if artifact["abi"] not in SUPPORTED_WASM_ABIS:
+        raise _problem(
+            f"Unsupported WebAssembly artifact ABI {artifact['abi']!r} for {path.name!r}."
+        )
+    wasm_path = _resolve_confined_input(
+        artifact["path"], receipt_base, path.parent, workspace, "Wasm artifact"
+    )
+    if wasm_path.suffix != ".wasm":
+        raise _problem(f"Unsupported Wasm artifact path {artifact['path']!r}.")
+    try:
+        raw = wasm_path.read_bytes()
+    except OSError as error:
+        raise _problem(f"Could not read Wasm artifact {wasm_path.name!r}.") from error
+    _verify_digest(artifact["digest"], raw, wasm_path, label="Artifact")
     try:
         module = decode_wasm(raw)
     except WasmDecodeError as error:
@@ -209,7 +301,7 @@ def _select_digest(digests: dict, path: Path, workspace: Path, spec_key: str) ->
     return ""
 
 
-def _verify_digest(digest: str, raw: bytes, path: Path) -> None:
+def _verify_digest(digest: str, raw: bytes, path: Path, *, label: str = "Attestation") -> None:
     algorithm, _, expected = digest.partition(":")
     if algorithm == "sha256":
         actual = hashlib.sha256(raw).hexdigest()
@@ -218,16 +310,16 @@ def _verify_digest(digest: str, raw: bytes, path: Path) -> None:
 
         actual = blake3(raw).hexdigest()
     else:
-        raise _problem(f"No matching content digest for {path.name!r}.")
+        raise _problem(f"No matching {label.lower()} digest for {path.name!r}.")
     if actual != expected:
-        raise _problem(f"Attestation digest differs for {path.name!r}.")
+        raise _problem(f"{label} digest differs for {path.name!r}.")
 
 
-def attested_digests(report, path: Path, profile: str) -> dict:
+def _validate_receipt(report: object, path: Path, profile: str) -> None:
     if isinstance(report, dict) and _valid_receipt_fields(report, profile):
         try:
             if not validate_report(report):
-                return report["digests"]
+                return
         except (AttributeError, KeyError, TypeError, ValueError):
             pass
     raise _problem(
@@ -237,15 +329,18 @@ def attested_digests(report, path: Path, profile: str) -> dict:
 
 def _valid_receipt_fields(report: dict, profile: str) -> bool:
     identity = report.get("tool")
-    extensions = report.get("extensions", {})
-    digests = report.get("digests")
+    extensions = report.get("extensions") if "extensions" in report else {}
+    digests = report.get("digests") if "digests" in report else {}
+    evidence = report.get("evidence")
     return (
         isinstance(identity, dict)
         and isinstance(identity.get("name"), str)
         and bool(identity["name"].strip())
         and isinstance(extensions, dict)
         and isinstance(digests, dict)
-        and report.get("schema_version") == "verifiedmark-report/0.2"
+        and isinstance(evidence, list)
+        and bool(evidence)
+        and report.get("schema_version") == "verifiedmark-report/0.3"
         and report.get("passed") is True
         and report.get("stage") == "ok"
         and report.get("profile") == profile

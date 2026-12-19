@@ -5,6 +5,26 @@ import ast
 from .logic import Term, literal, present
 from .value_types import payload_type
 
+MODELED_RAISES = frozenset(
+    {"ValueError", "ZeroDivisionError", "KeyError", "RuntimeError", "OverflowError", "IndexError"}
+)
+
+
+def modeled_raise_name(statement: ast.Raise, shadowed: set[str]) -> str | None:
+    if statement.cause is not None or statement.exc is None:
+        return None
+    match statement.exc:
+        case ast.Name(id=name) if name in MODELED_RAISES and name not in shadowed:
+            return name
+        case ast.Call(func=ast.Name(id=name), args=args, keywords=[]) if (
+            name in MODELED_RAISES
+            and name not in shadowed
+            and len(args) <= 1
+            and all(isinstance(arg, ast.Constant) and isinstance(arg.value, str) for arg in args)
+        ):
+            return name
+    return None
+
 
 def none_test(left: ast.expr, right: ast.expr) -> ast.expr | None:
     if isinstance(right, ast.Constant) and right.value is None:

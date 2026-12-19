@@ -30,7 +30,7 @@ from .python_module import without_docstring
 from .records import Enumeration, Record, Records, VariantUnion, compare, field_access
 from .safety import Requirement, under
 from .signature import ports_for
-from .source_guards import narrowed, none_test
+from .source_guards import modeled_raise_name, narrowed, none_test
 from .value_types import SCALARS, NamedType, OptionalType, Port, accepts
 
 ARITHMETIC = {
@@ -169,10 +169,16 @@ class Helpers:
             names[param.name] = value.without_checks()
         body = Body(function, self, (*active, name))
         paths = body.lower(names)
+        if not paths:
+            raise VerificationError(
+                f"Helper {name!r} has no returning path.", stage="capabilities", line=line
+            )
         result = paths[-1].value
         for path in reversed(paths[:-1]):
             result = conditional(conjunction(list(path.guards)), path.value, result, line)
-        return Term(result.sort, result.smt, (*checks, *body.checks, *result.checks))
+        return Term(
+            result.sort, result.smt, (*checks, *body.checks, *body.raise_checks, *result.checks)
+        )
 
 
 class Body:
@@ -185,6 +191,7 @@ class Body:
         self.native = native
         self.returns: list[ReturnPath] = []
         self.checks: list[Requirement] = []
+        self.raise_checks: list[Requirement] = []
         self.assignments = {
             node.id
             for node in ast.walk(function.node)
@@ -261,6 +268,11 @@ class Body:
                 return [state]
             case ast.Pass():
                 return [state]
+            case ast.Raise() as raised if exc := modeled_raise_name(raised, set(state.names)):
+                guard = conjunction(list(state.guards)).smt
+                req = Requirement("false", f"Function may raise {exc}.", statement.lineno)
+                self.raise_checks.extend(under([req], guard))
+                return []
             case _:
                 raise VerificationError(
                     f"Unsupported Python statement {type(statement).__name__}.",

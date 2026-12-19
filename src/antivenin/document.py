@@ -154,7 +154,7 @@ class MarkdownAdapter:
     @staticmethod
     def validate_module_title(title: str, line: int) -> None:
         parts = title.split()
-        if not 1 <= len(parts) <= 2 or MODULE_ID.fullmatch(parts[0]) is None:
+        if not parts or MODULE_ID.fullmatch(parts[0]) is None:
             raise VerificationError("Invalid specification module path.", stage="parse", line=line)
 
     def begin_section(self, heading: str, line: int) -> None:

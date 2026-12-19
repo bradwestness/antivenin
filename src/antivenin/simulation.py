@@ -4,14 +4,15 @@ import random
 import struct
 from dataclasses import dataclass
 from pathlib import Path
+from types import NoneType
 
 from verifiedmark import Diagnostic, SpecSimulate
 
-from .concrete import ConcreteCalls
+from .concrete import ConcreteCalls, typed_literal
 from .contract import Expression
 from .document import FunctionSpec
 from .errors import VerificationError
-from .logic import literal
+from .logic import Term, literal
 from .records import Records
 from .scenarios import setup_step
 from .solver import SolverInput
@@ -31,6 +32,7 @@ class Simulation:
     constants: dict[str, Value]
     exports: dict[str, FunctionSpec]
     records: Records
+    bindings: tuple[tuple[str, str, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -87,6 +89,7 @@ def compile_simulation(
             setup.append(step)
         names = {name: literal(value) for name, value in constants.items()}
         calls = ConcreteCalls(exports, records, allow_ports=True)
+        bindings = _compile_bindings(block.bindings, names, spec.overflow, records, calls)
         for prop in block.properties:
             Expression(prop, names, line, spec.overflow, records, call=calls).parse()
     except (SyntaxError, ValueError, TypeError) as error:
@@ -102,7 +105,29 @@ def compile_simulation(
         constants,
         exports,
         records,
+        bindings,
     )
+
+
+def _compile_bindings(
+    raw_bindings, names: dict[str, Term], overflow: str, records: Records, calls: ConcreteCalls
+) -> tuple[tuple[str, str, int], ...]:
+    seen: set[str] = set()
+    compiled: list[tuple[str, str, int]] = []
+    for binding in raw_bindings:
+        if binding.name.lower() == "result":
+            raise ValueError("Simulate 'let' binding must not use reserved name 'result'.")
+        if binding.name in seen:
+            raise ValueError(f"Duplicate Simulate 'let' binding {binding.name!r}.")
+        seen.add(binding.name)
+        term = Expression(
+            binding.expression, names, binding.line, overflow, records, call=calls
+        ).parse_value()
+        names[binding.name] = (
+            literal(None) if term.sort is NoneType else Term(term.sort, f"sim_let_{binding.name}")
+        )
+        compiled.append((binding.name, binding.expression, binding.line))
+    return tuple(compiled)
 
 
 def simulations_for(
@@ -121,6 +146,14 @@ def execute(plan: Simulation, namespace: dict, seed: int, z3: SolverInput) -> Re
         host.apply_setup(step)
     calls = ConcreteCalls(plan.exports, plan.records, namespace, z3, host, allow_ports=True)
     names = {name: literal(value) for name, value in plan.constants.items()}
+    for name, expr, bind_line in plan.bindings:
+        bound_term = Expression(
+            expr, names, bind_line, plan.overflow, plan.records, call=calls, truth=calls.truth
+        ).parse_value()
+        evaluated = calls.evaluate([bound_term])
+        if evaluated is None:
+            raise ValueError(f"Simulation binding {name!r} failed.")
+        names[name] = typed_literal(evaluated[0], bound_term.sort, plan.records)
     results = []
     for prop in plan.properties:
         predicate = Expression(

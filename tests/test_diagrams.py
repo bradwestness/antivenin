@@ -153,11 +153,11 @@ class DiagramTests(unittest.TestCase):
         )
         self.change("coordinator.py.v.md", "participant A as alpha", "participant A")
         [issue] = self.verify("coordinator")["diagnostics"]
-        self.assertEqual(issue["stage"], "parse")
+        self.assertEqual(issue["stage"], "dependencies")
         self.assertIn("Ambiguous or unbound", issue["message"])
 
-        # Explicitly unbound `as` target must also fail.
+        # Explicitly unbound `as` target must also fail at dependencies.
         self.change("coordinator.py.v.md", "participant A", "participant A as nonexistent")
         [issue] = self.verify("coordinator")["diagnostics"]
-        self.assertEqual(issue["stage"], "parse")
+        self.assertEqual(issue["stage"], "dependencies")
         self.assertIn("Unbound sequence participant", issue["message"])

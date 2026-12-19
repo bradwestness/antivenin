@@ -11,7 +11,7 @@ requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Brad Westness" }]
-dependencies = ["blake3>=1.0,<2", "verifiedmark==0.2.4"]
+dependencies = ["blake3>=1.0,<2", "verifiedmark>=0.3.0,<0.4"]
 
 [project.scripts]
 antivenin = "antivenin.cli:main"

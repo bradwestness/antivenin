@@ -1,5 +1,6 @@
 """VerifiedMark for Python."""
 
 __version__ = "0.3.0"
-PROFILE = "verifiedmark-python/0.1"
+CORE = "verifiedmark-core/0.3"
+PROFILE = "verifiedmark-python/0.2"
 CORE_CONFORMANCE = "complete"

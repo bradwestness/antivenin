@@ -313,7 +313,15 @@ def namespace_for(code: CodeType, imports: dict | None = None) -> dict:
     namespace = vars(module)
     namespace.update(
         {
-            "__builtins__": {"__build_class__": __build_class__},
+            "__builtins__": {
+                "__build_class__": __build_class__,
+                "ValueError": ValueError,
+                "ZeroDivisionError": ZeroDivisionError,
+                "KeyError": KeyError,
+                "RuntimeError": RuntimeError,
+                "OverflowError": OverflowError,
+                "IndexError": IndexError,
+            },
             **SCALARS,
             "Annotated": Annotated,
             "Callable": Callable,

@@ -1,5 +1,6 @@
 """Compose explicit directory policies outermost-first."""
 
+import hashlib
 from dataclasses import replace
 from os.path import abspath
 from pathlib import Path
@@ -96,6 +97,18 @@ def compose_overflow(parent: str, doc: SpecDocument, markdown: MarkdownAdapter) 
             f"Overflow mode {child!r} conflicts with the inherited {parent!r} limit.", stage="parse"
         )
     return child
+
+
+def manifest_digests(path: Path) -> tuple[tuple[str, str], ...]:
+    root = workspace_root(path.resolve())
+    digests = []
+    for directory in ancestor_directories(path):
+        manifest = directory / MANIFEST
+        if (manifest.exists() or manifest.is_symlink()) and manifest != Path(abspath(path)):
+            resolved = manifest.resolve(strict=True)
+            rel = resolved.relative_to(root).as_posix()
+            digests.append((rel, f"sha256:{hashlib.sha256(resolved.read_bytes()).hexdigest()}"))
+    return tuple(digests)
 
 
 def effective_document(path: Path, doc: SpecDocument, markdown: MarkdownAdapter) -> SpecDocument:

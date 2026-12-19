@@ -118,11 +118,14 @@ class Expression:
         self.cursor += 1
         return token
 
-    def parse(self) -> Term:
+    def parse_value(self) -> Term:
         term = self.parse_at(1)
         if token := self.tokens[self.cursor]:
             raise VerificationError(f"Unexpected token {token!r}.", stage="parse", line=self.line)
-        return require(term, bool, self.line)
+        return term
+
+    def parse(self) -> Term:
+        return require(self.parse_value(), bool, self.line)
 
     def parse_at(self, minimum: int) -> Term:
         left = self.atom()
