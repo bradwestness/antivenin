@@ -70,7 +70,7 @@ def verification_report(checked: "Scan", counters: "Counters", mode: str) -> dic
     report["summary"]["simulations_run"] = counters.simulations
     report["extensions"] = {
         "mode": mode,
-        "profile_status": "draft",
+        "profile_status": "frozen",
         "scenarios_checked": counters.scenarios,
         "sequences_checked": counters.sequences,
         "native_tests_checked": counters.tests,
