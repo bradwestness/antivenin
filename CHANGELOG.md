@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.3.0] - 2026-12-18
+
 - Add a zero-dependency pure-Python WebAssembly 1.0 binary decoder and
   stack-machine evaluator for import-free `.wasm` modules over portable `bool`,
   `i32`, and `i64` exports; validate sibling `.wasm` binaries against
