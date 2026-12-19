@@ -15,11 +15,10 @@ from .document import (
 )
 from .errors import VerificationError
 from .invariants import RecordModel, record_model
-from .logic import Term, conjunction, literal
-from .modular import Callee
-from .proof import Obligation, Proof, build_proof, integer_domains, parameters, preconditions
+from .logic import Term, conjunction
+from .modular import Callee, contract_model
+from .proof import Obligation, Proof, build_proof, integer_domains, parameters
 from .records import Records, check_named_type
-from .safety import Requirement
 from .source import ReturnPath
 from .value_types import NamedType, Value
 
@@ -86,6 +85,7 @@ def overlays_for(
                 interface.constants,
                 records=interface.model,
                 host_terms=actual.host_terms,
+                assumptions=actual.assumptions,
             )
             obligations = [
                 Obligation(
@@ -121,19 +121,7 @@ def bound_exports(exports: dict[str, Callee], interface: Interface) -> dict[str,
         callee = exports.get(method.function.name)
         if callee is None:
             continue
-        names = {
-            **{name: literal(value) for name, value in interface.constants.items()},
-            **callee.parameters,
-        }
-        given, checks = preconditions(method, names, interface.model)
-        domain = integer_domains(
-            Proof(callee.parameters, given, [], overflow=method.overflow, records=interface.model)
-        )
-        condition = conjunction([callee.precondition, domain, given])
-        requirements = tuple(
-            Requirement(check.postcondition.smt, check.message, check.line) for check in checks
-        )
-        constrained[method.function.name] = replace(
-            callee, precondition=replace(condition, checks=condition.checks + requirements)
+        constrained[method.function.name] = contract_model(
+            method, interface.constants, interface.model, signature=callee.signature
         )
     return constrained

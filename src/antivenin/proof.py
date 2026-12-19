@@ -41,6 +41,7 @@ class Proof:
     entry_checks: tuple[Obligation, ...] = ()
     records: RecordModel | None = None
     host_terms: tuple[Term, ...] = ()
+    assumptions: tuple[Term, ...] = ()
     given_line: int | None = None
 
     @property
@@ -72,6 +73,7 @@ def build_proof(
     source: Path | None = None,
     records: RecordModel | None = None,
     host_terms: tuple[Term, ...] = (),
+    assumptions: tuple[Term, ...] = (),
 ) -> Proof:
     environment = {**{name: literal(value) for name, value in constants.items()}, **names}
     schema = records.records if records is not None else None
@@ -96,10 +98,10 @@ def build_proof(
                 schema,
                 allow_old=True,
             ).parse()
-            assumptions = list(path.guards)
+            guards = list(path.guards)
             if condition is not None:
-                assumptions.append(condition)
-            branches.append(binary("=>", conjunction(assumptions), post))
+                guards.append(condition)
+            branches.append(binary("=>", conjunction(guards), post))
         guarantee = conjunction(branches)
         obligations.extend(obligations_for(guarantee.checks))
         claim = clause.expression
@@ -114,6 +116,7 @@ def build_proof(
         entry_checks=entry_checks,
         records=records,
         host_terms=host_terms,
+        assumptions=assumptions,
         given_line=next(
             (clause.line for clause in spec.function.contracts if clause.kind == "given"),
             spec.function.line,
@@ -244,6 +247,8 @@ def prove(proof: Proof, z3: SolverInput, spec: str, name: str) -> Diagnostic | N
             file=proof.contract_file,
             target=name,
         )
+    if proof.assumptions:
+        base += "".join(f"(assert {term.smt})\n" for term in proof.assumptions)
     return prove_obligations(proof.obligations, base, proof, z3, spec, name)
 
 

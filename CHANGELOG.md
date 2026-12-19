@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Add `--attestations <FILE>` on `antivenin verify` / `check` to accept
+  orchestrator receipt bundles alongside sibling `.verified.json` sidecars,
+  validate receipts by report schema, profile, and `sha256:`/`blake3:` spec
+  digest without restricting tool names, recognize `.trn.v.md`, `.go.v.md`, and
+  `.ts.v.md`, and build proof-only assume-guarantee contract callees for
+  attested foreign specs over portable Core types.
+- Model calls through bound `## Interface` modules and classes using the
+  interface's declared `Given`/`Returns`/`When` contracts instead of leaking
+  the concrete implementation's body paths.
+- Dispatch Mermaid `## Sequence` calls using `participant Alias [as target]`
+  bindings across local and imported modules, rejecting ambiguous or unbound
+  receivers.
+- Enforce consistent `## Expect Failure` `document_kind` rules across `parse`
+  through `simulate` and match multiple diagnostics at the expected stage while
+  continuing to reject inconclusive solver diagnostics.
+
 ## 0.1.3
 
 - Prove filesystem confinement for files named by alphanumeric keys on Z3

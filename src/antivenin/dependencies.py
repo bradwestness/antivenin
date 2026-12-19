@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from verifiedmark import SpecDocument, parse_document, validate_report
+from verifiedmark import SpecDocument, parse_document
 from verifiedmark.syntax import is_safe_relative_path
 
+from .attestations import AttestationBundle, attest, foreign_profile, load_attestations
 from .document import MarkdownAdapter, adapt, declared_capabilities
 from .errors import VerificationError
 from .manifests import ancestor_directories, effective_document, workspace_root
@@ -21,11 +21,6 @@ from .preflight import validate_executable_syntax
 if TYPE_CHECKING:
     from .verification import CheckedModule
 
-FOREIGN = {
-    ".rs.v.md": ("rust", "verifiedmark-rust/0.2", "plimsoll"),
-    ".cs.v.md": ("dotnet", "verifiedmark-dotnet/0.2", "floorplan"),
-    ".wasm.v.md": ("wasm", "verifiedmark-wasm/0.2", "terrane"),
-}
 MODULE = re.compile(r"[A-Za-z_0-9-]+(?:/[A-Za-z_0-9-]+)*")
 NAMED = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
 PORTABLE = {"bool", "i32", "i64", "int", "f64", "bytes", "string", "unit"}
@@ -66,6 +61,7 @@ class Link:
 @dataclass
 class Dependencies:
     root: Path
+    attestations: AttestationBundle | None = None
     nodes: dict[Path, Dependency] = field(default_factory=dict)
     links: dict[Path, dict[str, Link]] = field(default_factory=dict)
     bindings: dict[Path, tuple[Dependency, Dependency]] = field(default_factory=dict)
@@ -135,7 +131,7 @@ class Dependencies:
 
     def load(self, path: Path) -> Dependency:
         if path not in self.nodes:
-            node = load_dependency(path, self.root)
+            node = load_dependency(path, self.root, self.attestations)
             if any(
                 existing.document.name == node.document.name for existing in self.nodes.values()
             ):
@@ -221,9 +217,16 @@ def problem(message: str, line: int | None = None) -> VerificationError:
     return VerificationError(message, stage="dependencies", line=line)
 
 
-def resolve(path: Path, doc: SpecDocument, markdown: MarkdownAdapter) -> Dependencies:
+def resolve(
+    path: Path,
+    doc: SpecDocument,
+    markdown: MarkdownAdapter,
+    *,
+    attestations: Path | None = None,
+) -> Dependencies:
     path = path.resolve()
-    graph = Dependencies(workspace_root(path))
+    bundle = load_attestations(attestations) if attestations is not None else None
+    graph = Dependencies(workspace_root(path), bundle)
     root = Dependency(path, doc, markdown, frozenset(declared_capabilities(doc)))
     graph.nodes[path] = root
     graph.visit(root)
@@ -259,7 +262,9 @@ def topology_edges(graph: Dependencies, root: Path) -> set[tuple[str, str, froze
     return edges
 
 
-def load_dependency(path: Path, workspace: Path) -> Dependency:
+def load_dependency(
+    path: Path, workspace: Path, bundle: AttestationBundle | None = None
+) -> Dependency:
     try:
         raw = path.read_bytes()
         text = raw.decode("utf-8-sig")
@@ -277,18 +282,23 @@ def load_dependency(path: Path, workspace: Path) -> Dependency:
                 frozenset(declared_capabilities(document)),
                 hashlib.sha256(raw).hexdigest(),
             )
-        foreign = next(
-            (profile for suffix, profile in FOREIGN.items() if path.name.endswith(suffix)), None
-        )
+        foreign = foreign_profile(path)
         if foreign is None:
             raise problem(f"No known profile for dependency {path.name!r}.")
-        return load_foreign(path, raw, text, workspace, foreign)
+        return load_foreign(path, raw, text, workspace, foreign, bundle)
     except (OSError, UnicodeError) as error:
         raise problem(f"Could not read dependency {path.name!r}: {error}") from error
 
 
-def load_foreign(path: Path, raw: bytes, text: str, workspace: Path, foreign) -> Dependency:
-    dialect, profile_id, tool = foreign
+def load_foreign(
+    path: Path,
+    raw: bytes,
+    text: str,
+    workspace: Path,
+    foreign: tuple[str, str],
+    bundle: AttestationBundle | None = None,
+) -> Dependency:
+    dialect, profile_id = foreign
     parsed = parse_document(text, spec_path=str(path), profile=dialect)
     if parsed.spec is None:
         raise problem(f"Foreign specification {path.name!r} is invalid.")
@@ -301,7 +311,7 @@ def load_foreign(path: Path, raw: bytes, text: str, workspace: Path, foreign) ->
         for kind in (fn.return_type, *(param.type for param in fn.parameters))
     ):
         raise problem("Foreign exports must use portable Core types.")
-    attest(path, raw, workspace, profile_id, tool)
+    attest(path, raw, workspace, profile_id, bundle)
     capabilities = frozenset(document.permissions.capabilities) - {
         "pure",
         *document.permissions.denied,
@@ -314,61 +324,6 @@ def is_portable(kind: str) -> bool:
     # types. Requiring an identifier at this boundary excludes generics and
     # modifiers that would need a separate ABI.
     return kind in PORTABLE or (kind not in NONPORTABLE and NAMED.fullmatch(kind) is not None)
-
-
-def attest(path: Path, raw: bytes, workspace: Path, profile: str, tool: str) -> None:
-    try:
-        sidecar = path.with_name(path.name + ".verified.json").resolve(strict=True)
-    except (OSError, RuntimeError) as error:
-        raise problem(f"Missing or unsafe attestation for {path.name!r}.") from error
-    if not sidecar.is_relative_to(workspace) or not sidecar.is_file():
-        raise problem(f"Missing attestation for {path.name!r}.")
-    try:
-        report = json.loads(sidecar.read_bytes())
-    except (ValueError, OSError) as error:
-        raise problem(f"Invalid attestation for {path.name!r}.") from error
-    digests = attested_digests(report, path, profile, tool)
-    digest = digests.get(path.relative_to(workspace).as_posix(), digests.get(path.name, ""))
-    if not isinstance(digest, str):
-        raise problem(f"Invalid content digest for {path.name!r}.")
-    algorithm, _, expected = digest.partition(":")
-    if algorithm == "sha256":
-        actual = hashlib.sha256(raw).hexdigest()
-    elif algorithm == "blake3":
-        from blake3 import blake3
-
-        actual = blake3(raw).hexdigest()
-    else:
-        raise problem(f"No matching content digest for {path.name!r}.")
-    if actual != expected:
-        raise problem(f"Attestation digest differs for {path.name!r}.")
-
-
-def attested_digests(report, path: Path, profile: str, tool: str) -> dict:
-    if isinstance(report, dict):
-        identity, extensions, digests = (
-            report.get("tool"),
-            report.get("extensions", {}),
-            report.get("digests"),
-        )
-        if (
-            isinstance(identity, dict)
-            and isinstance(extensions, dict)
-            and isinstance(digests, dict)
-            and isinstance(identity.get("name"), str)
-            and identity["name"].lower() == tool
-            and report.get("passed") is True
-            and report.get("stage") == "ok"
-            and report.get("profile") == profile
-            and extensions.get("mode") not in ("check", "prove")
-            and extensions.get("core_conformance") != "partial"
-        ):
-            try:
-                if not validate_report(report):
-                    return digests
-            except (AttributeError, KeyError, TypeError, ValueError):
-                pass
-    raise problem(f"Attestation for {path.name!r} is malformed, failing, or has the wrong profile.")
 
 
 def check_topology(text: str, expected: set[tuple[str, str, frozenset[str]]]) -> None:

@@ -43,6 +43,13 @@ def _parser() -> argparse.ArgumentParser:
         target.add_argument(
             "--json", action="store_true", help="Emit a verifiedmark-report/0.2 report."
         )
+        target.add_argument(
+            "--attestations",
+            type=Path,
+            default=None,
+            metavar="FILE",
+            help="Orchestrator receipt bundle JSON for foreign specification imports.",
+        )
         if command == "verify":
             target.add_argument("--z3", default=z3_default)
             target.add_argument(
@@ -100,6 +107,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         z3=_verification_solver(args) if proof else "z3",
         required_specs=required,
         metrics=_metrics(args) if proof else None,
+        attestations=args.attestations,
     )
     _print_report(report, json_output=args.json)
     return 0 if report["passed"] else 1

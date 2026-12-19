@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 
 from .errors import VerificationError
 from .logic import Term, conjunction, literal
-from .modular import callable_model
+from .modular import callable_model, contract_model
 from .proof import (
     Obligation,
     Proof,
@@ -114,6 +114,8 @@ def compile_proofs(path, source, specs, functions, model, interfaces, proofs, *,
                     obligations_for(body.checks, source),
                     overflow=spec.overflow,
                     records=model,
+                    host_terms=tuple(body.helpers.host_terms.values()),
+                    assumptions=tuple(body.helpers.assumptions),
                 )
             continue
         try:
@@ -126,6 +128,7 @@ def compile_proofs(path, source, specs, functions, model, interfaces, proofs, *,
                 source=source,
                 records=model,
                 host_terms=tuple(body.helpers.host_terms.values()),
+                assumptions=tuple(body.helpers.assumptions),
             )
             domain = integer_domains(replace(proof, host_terms=()))
             exports[name] = callable_model(spec, names, paths, proof, domain)
@@ -175,6 +178,7 @@ def check_helpers(functions, model, source, imports, borrowed, capabilities):
                 overflow=overflow,
                 records=model,
                 host_terms=tuple(body.helpers.host_terms.values()),
+                assumptions=tuple(body.helpers.assumptions),
             )
     return helpers, proofs
 
@@ -211,6 +215,7 @@ def named_refinements(interfaces, helpers, model, source, imports):
                 source=source,
                 records=interface.model,
                 host_terms=tuple(body.helpers.host_terms.values()),
+                assumptions=tuple(body.helpers.assumptions),
             )
             receiver = next(iter(names.values()))
             valid_self = conjunction(
@@ -229,6 +234,11 @@ def named_refinements(interfaces, helpers, model, source, imports):
                 contract_file=str(interface.path),
             )
             proofs[f"{name} refines {interface.name}"] = overlay
-            domain = integer_domains(replace(overlay, host_terms=()))
-            members[name] = callable_model(typed_method, names, paths, overlay, domain)
+            members[name] = contract_model(
+                typed_method,
+                interface.constants,
+                interface.model,
+                signature=signature,
+                extra_precondition=valid_self,
+            )
     return proofs, exports

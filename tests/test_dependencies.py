@@ -151,3 +151,23 @@ class DependencyTests(unittest.TestCase):
         [issue] = self.check(consumer)["diagnostics"]
         self.assertEqual(issue["stage"], "dependencies")
         self.assertIn("Topology differs", issue["message"])
+
+    def test_interface_call_abstracts_over_bound_concrete_body(self):
+        # checkout/pricing returns cents + 1, but checkout/gateway only guarantees result > cents.
+        self.change("composition/checkout.py.v.md", "result > cents", "result == cents + 1")
+        [issue] = self.check("composition/checkout.py.v.md")["diagnostics"]
+        self.assertEqual(issue["stage"], "proof")
+        self.assertEqual(issue["target"], "charge")
+        self.assertIn("postcondition", issue["message"])
+
+    def test_class_interface_binding_abstracts_over_bound_concrete_method(self):
+        # CappedDiscount(10).discount returns min(cents, 10), but checkout/policy only guarantees 0 <= result <= cents.
+        self.change(
+            "composition/typed_checkout.py.v.md",
+            "0 <= result <= cents",
+            "result >= cents - 10",
+        )
+        [issue] = self.check("composition/typed_checkout.py.v.md")["diagnostics"]
+        self.assertEqual(issue["stage"], "proof")
+        self.assertEqual(issue["target"], "subtotal")
+        self.assertIn("postcondition", issue["message"])

@@ -114,6 +114,7 @@ class Helpers:
     imports: dict[str, dict[str, Callee]] = field(default_factory=dict)
     uses: int = field(default=0, init=False)
     host_terms: dict[str, Term] = field(default_factory=dict, init=False)
+    assumptions: list[Term] = field(default_factory=list, init=False)
 
     @property
     def records(self) -> Records:
@@ -440,7 +441,9 @@ class Body:
                 )
                 export = exports[attr.attr]
                 export.in_schema(self.helpers.records, node.lineno)
-                return export.apply(args, kwargs, self.helpers.host_terms, node.lineno)
+                return export.apply(
+                    args, kwargs, self.helpers.host_terms, node.lineno, self.helpers.assumptions
+                )
         receiver = self.expression(attr.value, names)
         if isinstance(receiver.sort, NamedType):
             if member := self.member_call(node, receiver, names):
@@ -469,7 +472,13 @@ class Body:
         callee = linked[0]
         callee.in_schema(self.helpers.records, node.lineno)
         args, kwargs = call_arguments(node, lambda value: self.linked_argument(value, names))
-        return callee.apply([receiver, *args], kwargs, self.helpers.host_terms, node.lineno)
+        return callee.apply(
+            [receiver, *args],
+            kwargs,
+            self.helpers.host_terms,
+            node.lineno,
+            self.helpers.assumptions,
+        )
 
     def attribute(self, value: ast.expr, name: str, names: dict[str, Term], line: int) -> Term:
         if isinstance(value, ast.Name) and value.id not in self.locals:

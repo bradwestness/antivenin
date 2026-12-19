@@ -29,23 +29,24 @@ from .execution import run_scenarios as run_scenarios
 from .fuzz import Fuzz, fuzz_for
 from .interaction import Sequence, compile_sequence
 from .invariants import RecordModel, record_model
+from .linking import binding_overlays, collect_records, link_dependencies
 from .manifests import MANIFEST, effective_document, validate_manifest
 from .metrics import Metrics, run_measured
 from .modular import Callee
 from .module_proofs import analyze_functions, compile_proofs, named_refinements, validate_exports
 from .mutation import MutationInput
-from .native import NativeTest, expected_parse_failure, expects_failure
+from .native import (
+    EXPECTED_FAILURE_KINDS,
+    NativeTest,
+    expected_parse_failure,
+    expects_failures,
+)
 from .preflight import validate_executable_syntax
 from .proof import Proof
 from .proof_selection import prove_selected
 from .python_module import parse_python
 from .records import Records
-from .refinement import (
-    Interface,
-    bound_exports,
-    check_refinement_signatures,
-    compile_interface,
-)
+from .refinement import check_refinement_signatures, compile_interface
 from .reports import verification_report
 from .scenarios import Scenario, scenarios_for
 from .simulation import Simulation, simulations_for
@@ -78,6 +79,8 @@ class CheckedModule:
     model: RecordModel | None = None
     type_imports: dict[str, str] = field(default_factory=dict)
     named_exports: dict[tuple[str, str], dict[str, Callee]] = field(default_factory=dict)
+    imported_modules: dict[str, "CheckedModule"] = field(default_factory=dict)
+    foreign_imports: frozenset[str] = field(default_factory=frozenset)
 
 
 @dataclass(frozen=True)
@@ -108,16 +111,20 @@ class Counters:
     state_machines: int = 0
 
 
-def check_module(path: Path) -> tuple[CheckedModule | None, list[Diagnostic]]:
-    checked, issues, _ = prepare(path)
+def check_module(
+    path: Path, *, attestations: Path | None = None
+) -> tuple[CheckedModule | None, list[Diagnostic]]:
+    checked, issues, _ = prepare(path, attestations=attestations)
     return checked, issues
 
 
-def prepare(path: Path) -> tuple[CheckedModule | None, list[Diagnostic], SpecExpectFailure | None]:
+def prepare(
+    path: Path, *, attestations: Path | None = None
+) -> tuple[CheckedModule | None, list[Diagnostic], SpecExpectFailure | None]:
     parsed, diagnostics, expected = parse_spec_file(path)
     if parsed is None:
         return None, diagnostics, expected
-    return prepare_parsed(parsed)
+    return prepare_parsed(parsed, attestations=attestations)
 
 
 def parse_spec_file(
@@ -168,12 +175,14 @@ def parse_spec_file(
 
 
 def prepare_parsed(
-    parsed: ParsedSpec,
+    parsed: ParsedSpec, *, attestations: Path | None = None
 ) -> tuple[CheckedModule | None, list[Diagnostic], SpecExpectFailure | None]:
     path, document = parsed.path, parsed.document
-    expected = document.expect_failure if document.document_kind == "tests" else None
+    expected = document.expect_failure if document.document_kind in EXPECTED_FAILURE_KINDS else None
     try:
-        checked, issues = read_and_check_module(path, document, parsed.markdown)
+        checked, issues = read_and_check_module(
+            path, document, parsed.markdown, attestations=attestations
+        )
         if checked is not None:
             checked = replace(checked, digest=parsed.digest)
         return checked, issues, expected
@@ -194,11 +203,18 @@ def prepare_parsed(
 
 
 def read_and_check_module(
-    path: Path, document: SpecDocument, markdown: MarkdownAdapter, graph: Dependencies | None = None
+    path: Path,
+    document: SpecDocument,
+    markdown: MarkdownAdapter,
+    graph: Dependencies | None = None,
+    *,
+    attestations: Path | None = None,
 ) -> tuple[CheckedModule | None, list[Diagnostic]]:
     entry = graph is None
-    graph = resolve(path, document, markdown) if graph is None else graph
-    children, linked, imports, sources = dependency_modules(path, graph, entry)
+    graph = resolve(path, document, markdown, attestations=attestations) if graph is None else graph
+    constants = constants_for(document) if path.name != MANIFEST else {}
+    deps = link_dependencies(path, graph, entry, read_and_check_module, constants)
+    children, linked, imports, sources = deps.children, deps.linked, deps.imports, deps.sources
     if path.name == MANIFEST:
         return CheckedModule(
             path,
@@ -218,7 +234,6 @@ def read_and_check_module(
         return CheckedModule(path, compile("", str(path), "exec"), {}, [], [], [], [], [], None), []
     specs = functions_in(document, markdown)
     native = document.document_kind == "tests"
-    constants = constants_for(document)
     source = path.with_name(path.name.removesuffix(".v.md"))
     try:
         module = read_artifact(source, graph.root, sources, children)
@@ -287,7 +302,13 @@ def read_and_check_module(
         plan for spec in specs for plan in simulations_for(spec, specs, constants, module.records)
     ]
     sequences = [
-        compile_sequence(sequence, specs, FixtureData(path, constants, module.records))
+        compile_sequence(
+            sequence,
+            specs,
+            FixtureData(path, constants, module.records),
+            module_name=document.name,
+            imported_targets=deps.sequence_targets,
+        )
         for sequence in markdown.sequences
     ]
     machines = [
@@ -302,6 +323,8 @@ def read_and_check_module(
         if native
         else []
     )
+    expected = document.expect_failure if document.document_kind in EXPECTED_FAILURE_KINDS else None
+    foreign_used = frozenset(module.imports & deps.foreign)
     return CheckedModule(
         path,
         module.code,
@@ -311,7 +334,7 @@ def read_and_check_module(
         fuzz,
         simulations,
         tests,
-        document.expect_failure,
+        expected,
         sequences,
         machines,
         exports,
@@ -323,8 +346,10 @@ def read_and_check_module(
         dependency_digests=tuple((dep.path.as_posix(), dep.digest) for dep in graph.nodes.values()),
         type_imports=module.type_imports,
         named_exports=named_exports,
+        imported_modules=children,
+        foreign_imports=foreign_used,
         mutation=None
-        if native or capabilities or linked or document.implements
+        if native or capabilities or linked or foreign_used or document.implements
         else MutationInput(module.source, tuple(specs)),
     ), []
 
@@ -342,83 +367,13 @@ def read_artifact(source: Path, workspace: Path, imports: dict[str, set[str]], c
     )
 
 
-def collect_records(modules) -> Records:
-    records: Records = {}
-    for module in modules:
-        for kind, definition in module.records.items():
-            if kind in records and records[kind] != definition:
-                raise VerificationError(
-                    f"Conflicting imported record {kind.name!r}.", stage="dependencies"
-                )
-            records[kind] = definition
-    return records
-
-
-def binding_overlays(path: Path, graph: Dependencies, records: Records) -> list[Interface]:
-    overlays = []
-    for abstract, concrete in graph.bindings.values():
-        if concrete.path == path.resolve():
-            target = graph.binding_types[abstract.path]
-            overlays.append(dependency_interface(abstract, records, target))
-    return overlays
-
-
-def dependency_interface(abstract, records: Records, target: str | None = None) -> Interface:
-    return compile_interface(
-        abstract.path,
-        abstract.document,
-        abstract.markdown,
-        records,
-        target=NamedType(target) if target else None,
-    )
-
-
-def dependency_modules(path: Path, graph: Dependencies, entry: bool):
-    children, linked, imports, sources = {}, {}, {}, {}
-    for alias, link in graph.links.get(path.resolve(), {}).items():
-        target = link.artifact
-        if target.markdown is None:
-            continue
-        checked = linked.get(target.path) or check_linked_module(target, graph)
-        linked[target.path] = checked
-        children[alias] = checked
-        names = {fn.name for fn in link.contract.document.functions}
-        imports[alias] = {name: member for name, member in checked.exports.items() if name in names}
-        if kind := graph.binding_types.get(link.contract.path):
-            imports[alias] = checked.named_exports.get((link.contract.document.name, kind), {})
-        elif link.contract.document.document_kind == "interface":
-            imports[alias] = bound_exports(
-                imports[alias], dependency_interface(link.contract, checked.records)
-            )
-        dotted = ".".join(
-            target.path.relative_to(graph.root).as_posix().removesuffix(".py.v.md").split("/")
-        )
-        bare = target.path.name.removesuffix(".py.v.md")
-        sources[alias] = (
-            {dotted, bare, "." + bare} if target.path.parent == path.resolve().parent else {dotted}
-        )
-    if entry:
-        for _, target in graph.bindings.values():
-            if target.path != path.resolve() and target.path not in linked:
-                linked[target.path] = check_linked_module(target, graph)
-    return children, list(linked.values()), imports, sources
-
-
-def check_linked_module(target, graph: Dependencies) -> CheckedModule:
-    if cached := graph.checked.get(target.path):
-        return cached
-    checked, issues = read_and_check_module(target.path, target.document, target.markdown, graph)
-    if issues or checked is None:
-        detail = issues[0].message if issues else "Missing checked Python module."
-        raise VerificationError(
-            f"Dependency {target.document.name!r}: {detail}", stage="dependencies"
-        )
-    checked = replace(checked, digest=target.digest)
-    graph.checked[target.path] = checked
-    return checked
-
-
-def scan(paths: list[Path], *, verify: bool = False, required_specs: tuple[Path, ...] = ()) -> Scan:
+def scan(
+    paths: list[Path],
+    *,
+    verify: bool = False,
+    required_specs: tuple[Path, ...] = (),
+    attestations: Path | None = None,
+) -> Scan:
     required = set(required_specs)
     specs, diagnostics = discover(paths, required=required)
     checked = Scan(diagnostics=diagnostics, count=len(specs))
@@ -430,8 +385,8 @@ def scan(paths: list[Path], *, verify: bool = False, required_specs: tuple[Path,
         checked.diagnostics = earliest_diagnostics(checked.diagnostics)
         return checked
     for parsed in parsed_specs:
-        module, issues, expected = prepare_parsed(parsed)
-        if verify and len(issues) == 1 and expects_failure(expected, issues[0]):
+        module, issues, expected = prepare_parsed(parsed, attestations=attestations)
+        if parsed.path not in required and verify and expects_failures(expected, issues):
             checked.expected_failures += 1
         else:
             checked.diagnostics.extend(issues)
@@ -448,9 +403,16 @@ def _parse_scan_spec(
         checked.diagnostics.append(missing_review_pair(path))
         return None
     parsed, issues, expected = parse_spec_file(path)
-    if required and parsed is not None and parsed.document.document_kind != "behavior":
+    if (
+        required
+        and parsed is not None
+        and (
+            parsed.document.document_kind != "behavior"
+            or parsed.document.expect_failure is not None
+        )
+    ):
         checked.diagnostics.append(missing_review_pair(path))
-    elif not required and verify and len(issues) == 1 and expects_failure(expected, issues[0]):
+    elif not required and verify and expects_failures(expected, issues):
         checked.expected_failures += 1
     else:
         checked.diagnostics.extend(issues)
@@ -465,8 +427,9 @@ def run(
     required_specs: tuple[Path, ...] = (),
     functions: tuple[str, ...] | None = None,
     metrics: Metrics | None = None,
+    attestations: Path | None = None,
 ) -> dict:
-    checked = scan(paths, verify=proof, required_specs=required_specs)
+    checked = scan(paths, verify=proof, required_specs=required_specs, attestations=attestations)
     counters = Counters()
     if functions is not None:
         prove_selected(checked, z3, counters, functions)

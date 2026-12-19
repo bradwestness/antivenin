@@ -45,15 +45,18 @@ uv run antivenin verify src/antivenin
 | §2–4, structure and permissions | Release-pinned parser and report schema, Python source pairing, monotonic directory ceilings, and explicitly typed capability ports |
 | §5–7, types and proof | Checked, unbounded, and bit-vector arithmetic, binary64 operations, string and byte predicates, bounded quantifiers, checked indexing, and invariants on frozen records and wrapped values |
 | §8, executable acceptance tests | Typed table, Case, and file fixtures, all four standard fuzz generators, virtual database, filesystem, HTTP, clock, RNG and stdout, plus seeded simulation and replay |
-| §9, diagrams | Exhaustive Mermaid state machines, sequence calls and assertions, and closed-world capability-labelled dependency topology |
-| §10, composition | Module and named-type interface refinement, module and class bindings, transitive local imports, shared record invariants, capability forwarding, and digest-checked Rust, .NET and WASM spec imports |
-| §11–12, tests and reports | Native Boolean and unit suites, expected-failure fixtures, typed counterexamples and replay witnesses |
+| §9, diagrams | Exhaustive Mermaid state machines, participant-aware sequence calls and stdout assertions across local and imported modules, and closed-world capability-labelled dependency topology |
+| §10, composition | Module and named-type interface refinement with contract-based modular abstraction, module and class bindings, transitive local imports, shared record invariants, capability forwarding, and digest-checked Rust, .NET, WASM (`.wasm.v.md`/`.trn.v.md`), Go, and TypeScript spec imports via `--attestations` receipt bundles or sibling `.verified.json` sidecars |
+| §11–12, tests and reports | Native Boolean and unit suites, consistent `## Expect Failure` across `## Tests` and `## Behavior` (rejecting inconclusive solver outcomes), typed counterexamples and replay witnesses |
 
 The frozen report and Markdown fixtures establish parser and schema parity.
 Executable fixtures exercise actual Python functions and checker behavior. The
-foreign import corpus includes an attestation produced by Plimsoll. The
-Python profile supports importing foreign specs with attestations. Executing an
-imported foreign function requires a profile ABI for that function.
+foreign import corpus includes an attestation produced by Plimsoll, and
+`antivenin verify --attestations <FILE>` accepts orchestrator receipt bundles
+alongside sibling `<spec>.verified.json` sidecars for any conforming verifier
+emitting a passing `verifiedmark-report/0.2` receipt. Attested foreign specs
+provide proof-only assume-guarantee contract models over portable Core types;
+executing an imported foreign function requires a profile ABI for that function.
 
 Verified source uses the typed Python subset described in the profile.
 Unsupported Python constructs fail closed. The profile defines ordinary Python
