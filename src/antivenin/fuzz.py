@@ -198,8 +198,6 @@ def invoke_enclosing(
 
 def sampled_runs(fuzz: Fuzz, namespace: dict, z3: SolverInput):
     rows = [(seed, evaluate(fuzz, namespace, seed, z3)) for seed in range(fuzz.runs)]
-    if fuzz.runs == 1 and any(gen.varied for gen in fuzz.generators.values()):
-        rows.append((0, evaluate(fuzz, namespace, 0, z3, upper_endpoint=True)))
     if any(gen.needs_nonempty_lower_sample for gen in fuzz.generators.values()):
         rows.append((0, evaluate(fuzz, namespace, 0, z3, nonempty=True)))
     return rows

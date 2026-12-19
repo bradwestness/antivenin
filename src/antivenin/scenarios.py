@@ -1,30 +1,41 @@
-"""Deterministic Core scenarios over explicit Python capability ports."""
+"""Deterministic Core scenario parsing and compilation over Python capability ports."""
 
 import ast
-import random
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from verifiedmark import Diagnostic, SpecScenario
+from verifiedmark import SpecScenario
 
 from .document import FunctionSpec
 from .errors import VerificationError
 from .examples import FixtureData, checked_cell
-from .invocations import CALL, Invocation, invoke, parse_invocation
-from .records import Records, from_python
+from .invocations import CALL, Invocation, parse_invocation
+from .records import Records
+from .scenario_runner import (
+    MODELED_FAULTS as MODELED_FAULTS,
+)
+from .scenario_runner import (
+    run_scenario as run_scenario,
+)
+from .scenario_runner import (
+    scenario_diagnostic as scenario_diagnostic,
+)
 from .signature import scalar_literal
 from .string_literals import STRING, STRING_TOKEN, decode_string
-from .value_types import Value, report_value
-from .virtual_host import Clock, File, Response, Row, VirtualHost, virtual_path
+from .value_types import Value
+from .virtual_host import Clock, File, Response, Row, virtual_path
 
 CLOCK = re.compile(
     r"""clock\s*=\s*(['"])(\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.[0-9]+)?)(?:[Zz]|\+00:00)\1"""
 )
 STORAGE = re.compile(r"(db|fs)\[(" + STRING_TOKEN + r"|-?[0-9]+)\]\s*(.*)")
 HTTP = re.compile(r"http ([A-Za-z0-9!#$%&'*+.^_`|~-]+) (" + STRING_TOKEN + r")\s+(.+)")
+HTTP_COUNT = re.compile(r"was called ([0-9]+) times( in last call)?")
+FAILS_WITH = re.compile(r"fails\s+with\s+(" + STRING_TOKEN + r")")
 ADVANCE = re.compile(r"advance_clock\(([0-9]+)\s*(ms|s|m|h)\)")
 ASSERTION = re.compile(r"(returns|stdout)\s+(==|contains)\s+(.+)")
+RETURN_SHORTHAND = re.compile(r"returns\s+(?!==|contains\b)(.+)")
 SEED = re.compile(r"seed\s*=\s*(-?[0-9]+)")
 MILLISECONDS = {"ms": 1, "s": 1000, "m": 60_000, "h": 3_600_000}
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -48,6 +59,18 @@ class ExpectRequest:
     url: str
     called: bool
     body: bytes | None = None
+    count: int | None = None
+    last_call_only: bool = False
+
+
+@dataclass(frozen=True)
+class ExpectFailure:
+    fault: str
+
+
+ScenarioStep = (
+    Clock | Row | File | Response | Seed | Invocation | Expect | ExpectRequest | ExpectFailure
+)
 
 
 @dataclass(frozen=True)
@@ -56,9 +79,9 @@ class Scenario:
     label: str
     line: int
     records: Records
-    steps: list[
-        tuple[int, Clock | Row | File | Response | Seed | Invocation | Expect | ExpectRequest]
-    ]
+    steps: list[tuple[int, ScenarioStep]]
+    specs: dict[str, FunctionSpec] = field(default_factory=dict)
+    constants: dict[str, Value] = field(default_factory=dict)
 
     @property
     def id(self) -> str:
@@ -121,19 +144,37 @@ def http_step(match: re.Match, setup: bool) -> Response | ExpectRequest:
     if not isinstance(url, str):
         raise ValueError("An HTTP fixture URL must be text.")
     if not setup:
-        if operation == "was called":
-            return ExpectRequest(method, url, True)
-        if operation == "was not called":
-            return ExpectRequest(method, url, False)
-        if operation.startswith("was called with "):
-            return ExpectRequest(method, url, True, as_bytes(value(operation[16:])))
-        raise ValueError("Expected an HTTP request assertion.")
+        return _http_assertion(method, url, operation)
     if operation == "-> timeout":
         return Response(method, url, None, None)
     response = re.fullmatch(r"->\s+([1-5][0-9]{2})\s+(.+)", operation)
     if response is None:
         raise ValueError("Expected an HTTP status and body or timeout.")
     return Response(method, url, int(response[1]), as_bytes(value(response[2])))
+
+
+def _http_assertion(method: str, url: str, operation: str) -> ExpectRequest:
+    if operation == "was called":
+        return ExpectRequest(method, url, True)
+    if operation == "was not called":
+        return ExpectRequest(method, url, False)
+    if operation.startswith("was called with "):
+        return ExpectRequest(method, url, True, as_bytes(value(operation[16:])))
+    if count_match := HTTP_COUNT.fullmatch(operation):
+        return ExpectRequest(
+            method, url, True, count=int(count_match[1]), last_call_only=bool(count_match[2])
+        )
+    raise ValueError("Expected an HTTP request assertion.")
+
+
+def parse_fails_with(text: str) -> ExpectFailure:
+    match = FAILS_WITH.fullmatch(text)
+    if match is None:
+        raise ValueError("Malformed scenario failure assertion; expected 'fails with \"<fault>\"'.")
+    fault = decode_string(match[1], None)
+    if not isinstance(fault, str) or not fault:
+        raise ValueError("Scenario 'fails with' fault name must be a non-empty string.")
+    return ExpectFailure(fault)
 
 
 def setup_step(text: str) -> Clock | Row | File | Response | Seed:
@@ -155,13 +196,23 @@ def setup_step(text: str) -> Clock | Row | File | Response | Seed:
 
 def expect_step(
     spec: FunctionSpec, text: str, data: FixtureData, line: int
-) -> Expect | Row | File | ExpectRequest:
+) -> Expect | Row | File | ExpectRequest | ExpectFailure:
+    if text.startswith("fails"):
+        return parse_fails_with(text)
     if match := ASSERTION.fullmatch(text):
         target, operator, raw = match.groups()
         stdout = target == "stdout"
         contains = operator == "contains"
         kind = bytes if stdout or contains else spec.signature.return_annotation
         return Expect(checked_cell(data, raw, kind, spec.overflow, line), stdout, contains)
+    if match := RETURN_SHORTHAND.fullmatch(text):
+        return Expect(
+            checked_cell(
+                data, match[1].strip(), spec.signature.return_annotation, spec.overflow, line
+            ),
+            False,
+            False,
+        )
     if match := STORAGE.fullmatch(text):
         return storage_step(match, setup=False)
     if match := HTTP.fullmatch(text):
@@ -170,7 +221,16 @@ def expect_step(
 
 
 def validate_assertion(text: str) -> None:
+    if text.startswith("fails"):
+        parse_fails_with(text)
+        return
     if ASSERTION.fullmatch(text):
+        return
+    if match := RETURN_SHORTHAND.fullmatch(text):
+        try:
+            value(match[1].strip())
+        except (SyntaxError, ValueError, TypeError) as error:
+            raise ValueError("Unsupported scenario assertion.") from error
         return
     if match := STORAGE.fullmatch(text):
         storage_step(match, setup=False)
@@ -189,12 +249,12 @@ def compile_scenario(
 ) -> Scenario:
     history = ScenarioOrder()
     current = spec
-    compiled = []
+    compiled: list[tuple[int, ScenarioStep]] = []
     for entry, line in zip(scenario.steps, lines[1:], strict=True):
         try:
             text = entry.expression
             if entry.kind == "given":
-                step = setup_step(text)
+                step: ScenarioStep = setup_step(text)
             elif entry.kind == "then":
                 step = expect_step(current, text, data, line)
             elif match := ADVANCE.fullmatch(text):
@@ -212,7 +272,15 @@ def compile_scenario(
         raise VerificationError(
             "Every scenario must exercise and assert a call.", stage="parse", line=lines[0]
         )
-    return Scenario(spec.function.name, scenario.label, lines[0], data.records, compiled)
+    return Scenario(
+        spec.function.name,
+        scenario.label,
+        lines[0],
+        data.records,
+        compiled,
+        specs=exports,
+        constants=data.constants,
+    )
 
 
 @dataclass
@@ -222,8 +290,8 @@ class ScenarioOrder:
     asserted: bool = False
     seeded: bool = False
 
-    def record(self, kind: str, step: Clock | Row | Seed | Invocation | Expect) -> None:
-        if kind == "given" and self.started:
+    def record(self, kind: str, step: ScenarioStep) -> None:
+        if kind == "given" and self.started and not isinstance(step, Response):
             raise ValueError("Scenario setup must precede all When and Then clauses.")
         if kind == "when":
             self.started = True
@@ -247,81 +315,3 @@ def scenarios_for(
         compile_scenario(spec, scenario, lines, exports, data)
         for scenario, lines in zip(spec.function.scenarios, spec.scenario_lines, strict=True)
     ]
-
-
-def run_scenario(namespace: dict, scenario: Scenario, spec: str) -> Diagnostic | None:
-    starting_clock = next(
-        (step.value for _, step in scenario.steps if isinstance(step, Seed)), None
-    )
-    host = VirtualHost(rng=random.Random(scenario.seed), clock_ms=starting_clock)
-    actual = None
-    for line, step in scenario.steps:
-        try:
-            match step:
-                case Seed():
-                    continue
-                case Clock(ticks=ticks, advance=True):
-                    host.clock_ms = host.clock() + ticks
-                    continue
-                case Clock() | Row(setup=True) | File(setup=True) | Response():
-                    host.apply_setup(step)
-                    continue
-                case Invocation():
-                    host.stdout = b""
-                    actual = from_python(invoke(step, namespace, host), scenario.records, namespace)
-                    continue
-                case _:
-                    expected, observed = observe(step, host, actual)
-        except (ArithmeticError, ValueError, TypeError) as error:
-            return scenario_diagnostic(scenario, spec, line, str(error))
-        if type(observed) is not type(expected) or observed != expected:
-            return scenario_diagnostic(
-                scenario, spec, line, "Scenario assertion failed.", expected, observed
-            )
-    return None
-
-
-def observe(step: Expect | Row | File | ExpectRequest, host: VirtualHost, actual: Value):
-    match step:
-        case Expect(value=item, stdout=stdout, contains=contains):
-            observed = host.stdout if stdout else actual
-            return (True, item in as_bytes(observed)) if contains else (item, observed)
-        case Row(key=key, value=item):
-            return item, host.rows.get(key)
-        case File(path=path, value=item):
-            return item, host.files.get(path)
-        case ExpectRequest(method=method, url=url, called=called, body=body):
-            observed = any(
-                request.method == method
-                and request.url == url
-                and (body is None or body == request.body)
-                for request in host.requests
-            )
-            return called, observed
-
-
-def scenario_diagnostic(
-    scenario: Scenario,
-    spec: str,
-    line: int,
-    message: str,
-    expected: Value = None,
-    actual: Value = None,
-) -> Diagnostic:
-    return Diagnostic(
-        "scenario",
-        message,
-        spec=spec,
-        target=scenario.function,
-        line=line,
-        witness={
-            "kind": "scenario",
-            "seed": abs(scenario.seed),
-            "inputs": {
-                "scenario": scenario.label,
-                **({"scenario_seed": scenario.seed} if scenario.seed < 0 else {}),
-            },
-            "expected": report_value(expected),
-            "actual": report_value(actual),
-        },
-    )

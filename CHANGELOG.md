@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- Target VerifiedMark Core `0.3` (`verifiedmark-core/0.3`), Report `0.3`
+  (`verifiedmark-report/0.3`), and `verifiedmark-python/0.2`: emit structured
+  per-subject `evidence[]` (`spec`, `spec_digest`, `core`, `profile`,
+  `effective_policy`, `checked_inputs`, `eligible`) alongside `digests`, and
+  validate `verifiedmark-report/0.3` `evidence[]` (plus `artifact.digest` and
+  `artifact.abi` for executable `.wasm` imports) across cross-profile
+  `## Imports`.
+- Enforce Core `0.3` deterministic execution & diagram rules:
+  - Reject 1-run `#### Fuzz` blocks with distinct standard-generator endpoints
+    at `parse` (`#43`).
+  - Support cumulative and `in last call` scoped HTTP request count assertions
+    in `#### Scenario:` (`#67`).
+  - Support `Then fails with "<fault>"` settling modeled Python exceptions in
+    `#### Scenario:` while never allowing infrastructure, unresolved-effect,
+    budget, or violated-precondition errors to satisfy `fails with` (`#68`).
+  - Support immutable per-seed `let <ident> = <expr>` bindings in
+    `#### Simulate` (`#70`).
+  - Resolve explicit `participant` / `actor <Alias> as <workspace/module>`
+    bindings in Mermaid sequences at `dependencies` and reject duplicate
+    participant aliases at `parse` (`#45`).
+
 ## [0.3.0] - 2026-12-18
 
 - Add a zero-dependency pure-Python WebAssembly 1.0 binary decoder and

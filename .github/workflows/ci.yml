@@ -8,8 +8,7 @@ permissions:
   contents: read
 
 env:
-  VERIFIEDMARK_TAG: v0.2.4
-  VERIFIEDMARK_SHA: a025b2b819ebeb2fa2d747ce01bcbe3bc9378dea
+  VERIFIEDMARK_SHA: f123861bc2d4a1dc87532f2a4efddd94caabbf10
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -75,10 +74,18 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y z3
+      - name: Check out pinned VerifiedMark Core
+        if: steps.changes.outputs.run_full == 'true'
+        run: |
+          git init "${RUNNER_TEMP}/verifiedmark"
+          git -C "${RUNNER_TEMP}/verifiedmark" remote add origin https://github.com/bradwestness/verifiedmark.git
+          git -C "${RUNNER_TEMP}/verifiedmark" fetch --depth 1 origin "$VERIFIEDMARK_SHA"
+          git -C "${RUNNER_TEMP}/verifiedmark" checkout --detach FETCH_HEAD
+          test "$(git -C "${RUNNER_TEMP}/verifiedmark" rev-parse HEAD)" = "$VERIFIEDMARK_SHA"
       - name: Install Antivenin and tooling
         if: steps.changes.outputs.run_full == 'true'
         run: |
-          python -m pip install --group polls ".[pytest]" "ruff>=0.12"
+          python -m pip install "${RUNNER_TEMP}/verifiedmark" --group polls ".[pytest]" "ruff>=0.12"
       - name: Smoke-test the installed wheel
         if: steps.changes.outputs.run_full == 'true'
         run: |
@@ -86,7 +93,7 @@ jobs:
           python -m venv "$smoke/venv"
           python -m pip wheel --no-deps --wheel-dir "$smoke/dist" .
           wheels=( "$smoke/dist"/antivenin-*.whl )
-          "$smoke/venv/bin/python" -m pip install "${wheels[0]}[pytest]"
+          "$smoke/venv/bin/python" -m pip install "${RUNNER_TEMP}/verifiedmark" "${wheels[0]}[pytest]"
           cd "$smoke"
           "$smoke/venv/bin/antivenin" doctor
           "$smoke/venv/bin/antivenin" verify "$GITHUB_WORKSPACE/examples/refunds"
@@ -115,12 +122,10 @@ jobs:
         run: python examples/django-polls/manage.py test polls --noinput
       - if: steps.changes.outputs.run_full == 'true'
         run: antivenin verify --check-pairs src/antivenin examples conformance --json
-      - name: Check the frozen Core and Python verdicts
+      - name: Check the Core 0.3 draft and Python verdicts
         if: steps.changes.outputs.run_full == 'true'
         run: |
-          git clone --depth 1 --branch "$VERIFIEDMARK_TAG" \
-            https://github.com/bradwestness/verifiedmark.git "${RUNNER_TEMP}/verifiedmark"
-          test "$(git -C "${RUNNER_TEMP}/verifiedmark" rev-parse HEAD)" = "$VERIFIEDMARK_SHA"
           python scripts/check_conformance.py "${RUNNER_TEMP}/verifiedmark" --require-full
           python "${RUNNER_TEMP}/verifiedmark/scripts/check-shared-execution.py" python antivenin verify --json
           python "${RUNNER_TEMP}/verifiedmark/scripts/check-shared-execution.py" --wide python antivenin verify --json
+          python "${RUNNER_TEMP}/verifiedmark/scripts/check-shared-execution.py" --probe-03 python antivenin verify --json

@@ -1,9 +1,9 @@
 {
-  "schema_version": "verifiedmark-report/0.2",
-  "profile": "verifiedmark-rust/0.2",
+  "schema_version": "verifiedmark-report/0.3",
+  "profile": "verifiedmark-rust/0.3",
   "tool": {
     "name": "plimsoll",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "passed": true,
   "stage": "ok",
@@ -20,5 +20,24 @@
   "diagnostics": [],
   "digests": {
     "fees.rs.v.md": "sha256:e3e203d6c30a96bdf4238642ab5b116438a6898529b7cae92f1388ad295bf375"
-  }
+  },
+  "evidence": [
+    {
+      "spec": "fees.rs.v.md",
+      "spec_digest": "sha256:e3e203d6c30a96bdf4238642ab5b116438a6898529b7cae92f1388ad295bf375",
+      "core": "verifiedmark-core/0.3",
+      "profile": "verifiedmark-rust/0.3",
+      "effective_policy": {
+        "permissions": {
+          "mode": "only",
+          "capabilities": ["pure"]
+        },
+        "overflow": "checked"
+      },
+      "checked_inputs": {
+        "fees.rs": "sha256:74be99209b43f2c99f3d9927f108ab4fb3d5603a3e3e0f7c5f3004bb7995468d"
+      },
+      "eligible": true
+    }
+  ]
 }

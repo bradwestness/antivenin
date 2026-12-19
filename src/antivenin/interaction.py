@@ -20,6 +20,10 @@ ARROW = re.compile(r"([\w-]+?)\s*(-->>|->>)\s*([\w-]+)\s*:\s*(.+)")
 NOTE = re.compile(r"Note\s+(?:over|left of|right of)\s+[^:]+:\s*stdout\s+(.+)")
 
 
+class _BindingError(ValueError):
+    """Raised when a Mermaid sequence participant target fails dependency resolution."""
+
+
 @dataclass(frozen=True)
 class SequenceTarget:
     name: str
@@ -67,11 +71,15 @@ def parse_return(text: str, spec: FunctionSpec, data: FixtureData, line: int) ->
 
 
 def parse_participant(text: str, participants: dict[str, str | None]) -> bool:
+    if not text.startswith(("participant ", "actor ")):
+        return False
     match = PARTICIPANT.fullmatch(text)
     if match is None:
-        return False
+        raise ValueError(f"Malformed sequence participant declaration {text!r}.")
     alias = match[1]
     label = match[2].strip() if match[2] is not None else None
+    if label == "":
+        raise ValueError(f"Malformed sequence participant declaration {text!r}.")
     if alias in participants:
         raise ValueError(f"Duplicate sequence participant {alias!r}.")
     participants[alias] = label
@@ -90,26 +98,33 @@ def resolve_target(
     fn_name: str,
     participants: dict[str, str | None],
     targets: list[SequenceTarget],
+    *,
+    multi_receiver: bool = False,
 ) -> SequenceTarget:
     label = participants.get(receiver)
     if label is not None:
         matches = _match_targets(label, targets)
         if not matches:
-            raise ValueError(f"Unbound sequence participant {receiver!r} as {label!r}.")
+            raise _BindingError(f"Unbound sequence participant {receiver!r} as {label!r}.")
         if len(matches) > 1:
-            raise ValueError(f"Ambiguous sequence participant {receiver!r} as {label!r}.")
+            raise _BindingError(f"Ambiguous sequence participant {receiver!r} as {label!r}.")
         return matches[0]
+    if multi_receiver:
+        raise _BindingError(
+            f"Ambiguous or unbound sequence receiver {receiver!r}; multi-receiver sequences "
+            "require explicit `participant <Alias> as <module>` bindings."
+        )
     direct = _match_targets(receiver, targets)
     if len(direct) == 1:
         return direct[0]
     if len(direct) > 1:
-        raise ValueError(f"Ambiguous sequence participant {receiver!r}.")
+        raise _BindingError(f"Ambiguous sequence participant {receiver!r}.")
     providers = [target for target in targets if fn_name in target.exports]
     if len(providers) == 1 and providers[0].alias is None:
         return providers[0]
     if len(providers) > 1:
-        raise ValueError(f"Ambiguous or unbound sequence receiver {receiver!r} for {fn_name!r}.")
-    raise ValueError(f"Unbound sequence receiver {receiver!r} for {fn_name!r}.")
+        raise _BindingError(f"Ambiguous or unbound sequence receiver {receiver!r} for {fn_name!r}.")
+    raise _BindingError(f"Unbound sequence receiver {receiver!r} for {fn_name!r}.")
 
 
 def sequence_lines(source: SequenceSource) -> list[str]:
@@ -129,42 +144,79 @@ def validate_sequence_shape(
     source: SequenceSource, exports: dict[str, Signature], *, has_imports: bool = False
 ) -> None:
     participants: dict[str, str | None] = {}
-    pending = None
-    calls = 0
+    pending: list[tuple[str, str]] = []
+    calls: list[tuple[str, str, str]] = []
     try:
         for text in sequence_lines(source):
             if parse_participant(text, participants) or NOTE.fullmatch(text):
                 continue
-            pending, called = _validate_arrow(text, exports, pending, has_imports)
-            calls += int(called)
-        if pending is not None or not calls:
-            raise ValueError("A sequence needs complete call and return pairs.")
+            call = _validate_arrow(text, pending)
+            if call is not None:
+                calls.append(call)
+        if not calls:
+            raise ValueError("A sequence needs at least one call.")
+        receivers = {receiver for receiver, _, _ in calls}
+        has_explicit = any(target is not None for target in participants.values())
+        if not has_imports and not has_explicit and len(receivers) == 1:
+            for _, fn_name, raw_args in calls:
+                if fn_name not in exports:
+                    raise ValueError("Expected a call to a local exported function.")
+                bind_invocation(exports[fn_name], raw_args)
     except (TypeError, ValueError) as error:
         raise VerificationError(str(error), stage="parse", line=source.line) from error
 
 
-def _validate_arrow(
-    text: str,
-    exports: dict[str, Signature],
-    pending: tuple[str, str] | None,
-    has_imports: bool,
-) -> tuple[tuple[str, str] | None, bool]:
+def _validate_arrow(text: str, pending: list[tuple[str, str]]) -> tuple[str, str, str] | None:
     arrow = ARROW.fullmatch(text)
     if arrow is None:
         raise ValueError(f"Unsupported Mermaid step {text!r}.")
     origin, operator, receiver, payload = arrow.groups()
     if operator == "->>":
         call = CALL.fullmatch(payload)
-        if pending is not None or call is None:
+        if call is None:
             raise ValueError("Expected a call to an exported function.")
-        if not has_imports:
-            if call[1] not in exports:
-                raise ValueError("Expected a call to a local exported function.")
-            bind_invocation(exports[call[1]], call[2])
-        return (receiver, origin), True
-    if pending == (origin, receiver):
-        return None, False
+        pending.append((receiver, origin))
+        return receiver, call[1], call[2]
+    if pending and pending[-1] == (origin, receiver):
+        pending.pop()
+        return None
     raise ValueError("Sequence return does not match its call.")
+
+
+def validate_sequence_bindings(
+    source: SequenceSource,
+    module_name: str,
+    export_names: set[str],
+    imported_targets: tuple[SequenceTarget, ...] = (),
+) -> None:
+    """Resolve Mermaid sequence participant bindings at the dependencies stage."""
+    placeholder = {name: None for name in export_names}
+    local = SequenceTarget(module_name, None, placeholder, FixtureData(source_path := None, {}))  # type: ignore[arg-type]
+    del source_path
+    targets = [local, *imported_targets]
+    participants: dict[str, str | None] = {}
+    calls: list[tuple[str, str]] = []
+    for text in sequence_lines(source):
+        if parse_participant(text, participants) or NOTE.fullmatch(text):
+            continue
+        arrow = ARROW.fullmatch(text)
+        if arrow is not None and arrow[2] == "->>":
+            call = CALL.fullmatch(arrow[4])
+            if call is not None:
+                calls.append((arrow[3], call[1]))
+    multi = len({receiver for receiver, _ in calls}) > 1
+    try:
+        for receiver, fn_name in calls:
+            target = resolve_target(receiver, fn_name, participants, targets, multi_receiver=multi)
+            if target.foreign:
+                raise _BindingError(
+                    f"Participant {receiver!r} targets foreign module {target.name!r} "
+                    "without a Python ABI."
+                )
+    except _BindingError as error:
+        raise VerificationError(
+            f"Sequence {source.label!r}: {error}", stage="dependencies", line=source.line
+        ) from error
 
 
 def compile_sequence(
@@ -180,6 +232,10 @@ def compile_sequence(
     lines = sequence_lines(source)
     try:
         steps = sequence_steps(lines, targets, data, source.line)
+    except _BindingError as error:
+        raise VerificationError(
+            f"Sequence {source.label!r}: {error}", stage="dependencies", line=source.line
+        ) from error
     except (ValueError, TypeError) as error:
         raise VerificationError(
             f"Sequence {source.label!r}: {error}", stage="parse", line=source.line
@@ -194,12 +250,22 @@ def compile_sequence(
     )
 
 
+def _sequence_receivers(lines: list[str]) -> set[str]:
+    receivers: set[str] = set()
+    for text in lines:
+        arrow = ARROW.fullmatch(text)
+        if arrow is not None and arrow[2] == "->>":
+            receivers.add(arrow[3])
+    return receivers
+
+
 def sequence_steps(
     lines: list[str], targets: list[SequenceTarget], data: FixtureData, line: int
 ) -> list[Call | Return | Stdout]:
     participants: dict[str, str | None] = {}
     steps: list[Call | Return | Stdout] = []
-    pending: tuple[Call, SequenceTarget] | None = None
+    pending: list[tuple[Call, SequenceTarget]] = []
+    multi = len(_sequence_receivers(lines)) > 1
     for text in lines:
         if parse_participant(text, participants):
             continue
@@ -208,10 +274,9 @@ def sequence_steps(
                 raise ValueError("A stdout assertion needs a preceding call.")
             steps.append(Stdout(data.cell(note[1], bytes, line)))
             continue
-        step, pending = _compile_arrow(text, participants, targets, pending, line)
-        steps.append(step)
-    if pending is not None or not steps:
-        raise ValueError("A sequence needs complete call and return pairs.")
+        steps.append(_compile_arrow(text, participants, targets, pending, line, multi))
+    if not steps:
+        raise ValueError("A sequence needs at least one call.")
     return steps
 
 
@@ -219,34 +284,36 @@ def _compile_arrow(
     text: str,
     participants: dict[str, str | None],
     targets: list[SequenceTarget],
-    pending: tuple[Call, SequenceTarget] | None,
+    pending: list[tuple[Call, SequenceTarget]],
     line: int,
-) -> tuple[Call | Return, tuple[Call, SequenceTarget] | None]:
+    multi_receiver: bool,
+) -> Call | Return:
     arrow = ARROW.fullmatch(text)
     if arrow is None:
         raise ValueError(f"Unsupported Mermaid step {text!r}.")
     origin, operator, receiver, payload = arrow.groups()
     if operator == "->>":
         call = CALL.fullmatch(payload)
-        if pending is not None or call is None:
-            raise ValueError("Expected a call to an exported function after the previous return.")
-        target = resolve_target(receiver, call[1], participants, targets)
+        if call is None:
+            raise ValueError("Expected a call to an exported function.")
+        target = resolve_target(
+            receiver, call[1], participants, targets, multi_receiver=multi_receiver
+        )
         if target.foreign:
-            raise ValueError(
-                f"Participant {receiver!r} targets foreign module {target.name!r} without a Python ABI."
+            raise _BindingError(
+                f"Participant {receiver!r} targets foreign module {target.name!r} "
+                "without a Python ABI."
             )
         if call[1] not in target.exports:
             raise ValueError(f"Participant {receiver!r} does not export {call[1]!r}.")
         invocation = parse_invocation(target.exports[call[1]], call[2], target.data, line)
         step = Call(invocation, origin, receiver, target.alias)
-        return step, (step, target)
-    if pending is None or (pending[0].receiver, pending[0].origin) != (origin, receiver):
+        pending.append((step, target))
+        return step
+    if not pending or (pending[-1][0].receiver, pending[-1][0].origin) != (origin, receiver):
         raise ValueError("Sequence return does not match its call.")
-    call_step, target = pending
-    return (
-        parse_return(payload, target.exports[call_step.invocation.function], target.data, line),
-        None,
-    )
+    call_step, target = pending.pop()
+    return parse_return(payload, target.exports[call_step.invocation.function], target.data, line)
 
 
 def run_sequence(
@@ -256,7 +323,7 @@ def run_sequence(
     imported_namespaces: dict[str, dict] | None = None,
 ) -> Diagnostic | None:
     host = VirtualHost(rng=random.Random(sequence.seed), clock_ms=sequence.seed)
-    actual = None
+    results: list[Value] = []
     for step in sequence.steps:
         if isinstance(step, Call):
             target_ns = (
@@ -270,7 +337,9 @@ def run_sequence(
                 actual = from_python(invoke(step.invocation, target_ns, host), records, target_ns)
             except (ArithmeticError, TypeError, ValueError) as error:
                 return failure(sequence, spec, f"Sequence call raised {type(error).__name__}.")
+            results.append(actual)
         elif isinstance(step, Return):
+            actual = results.pop() if results else None
             if not step.wildcard and (type(actual) is not type(step.value) or actual != step.value):
                 return failure(
                     sequence, spec, "Sequence returned a different value.", step.value, actual

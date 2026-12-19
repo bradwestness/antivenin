@@ -28,9 +28,17 @@ def validate_executable_syntax(document: SpecDocument, markdown: MarkdownAdapter
     constants = constants_for(document)
     for item in document.functions:
         validate_function_syntax(item, markdown, exports)
-        for line in markdown.fuzz.get(item.line, ()):
-            for generator in markdown.generators[line].values():
+        for fuzz_block, line in zip(item.fuzz, markdown.fuzz.get(item.line, ()), strict=True):
+            parsed_gens = [
                 parse_generator(generator, None, line, document.limits.overflow, constants)
+                for generator in markdown.generators[line].values()
+            ]
+            if fuzz_block.runs == 1 and any(gen.has_distinct_endpoints for gen in parsed_gens):
+                raise VerificationError(
+                    "A 1-run Fuzz block cannot cover distinct generator endpoints.",
+                    stage="parse",
+                    line=line,
+                )
         for case, line in zip(item.cases, markdown.cases.get(item.line, ()), strict=True):
             if missing := markdown.fenced_cases.get(line, set()) - case.bindings.keys():
                 raise VerificationError(
@@ -73,6 +81,8 @@ def validate_function_syntax(
 
     for simulation, line in zip(item.simulate, markdown.simulate.get(item.line, ()), strict=True):
         validate_simulation_setup(simulation.given, line)
+        for binding in simulation.bindings:
+            validate_value_expression(binding.expression, binding.line)
     properties = (*item.fuzz, *item.simulate)
     lines = (*markdown.fuzz.get(item.line, ()), *markdown.simulate.get(item.line, ()))
     for block, line in zip(properties, lines, strict=True):
@@ -82,6 +92,10 @@ def validate_function_syntax(
 
 def validate_expression(text: str, line: int, *, allow_old: bool = False) -> None:
     Expression(text, {}, line, allow_old=allow_old, syntax_only=True).parse()
+
+
+def validate_value_expression(text: str, line: int) -> None:
+    Expression(text, {}, line, syntax_only=True).parse_value()
 
 
 def validate_simulation_setup(clauses: list[str], line: int) -> None:

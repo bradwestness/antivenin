@@ -50,5 +50,5 @@
 - Given `minimum <= 10`
 - Returns `minimum <= result <= 10`
 
-#### Fuzz (1 runs, `minimum`: int(LOW_ROLL..=10))
+#### Fuzz (2 runs, `minimum`: int(LOW_ROLL..=10))
 - `result >= minimum`

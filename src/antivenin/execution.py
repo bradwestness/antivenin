@@ -90,6 +90,10 @@ def verify_module(module: CheckedModule, z3: SolverInput) -> tuple[int, Diagnost
     return total + len(module.proofs), None
 
 
+class _ForeignValueError(ValueError):
+    """Non-modeled error raised when invoking a proof-only foreign import at runtime."""
+
+
 class ForeignNamespace:
     """Fail-closed runtime stub for proof-only foreign specification imports."""
 
@@ -98,7 +102,7 @@ class ForeignNamespace:
 
     def __getattr__(self, name: str):
         def _unsupported(*args, **kwargs):
-            raise ValueError(
+            raise _ForeignValueError(
                 f"Foreign export {self._alias}.{name} is proof-only and has no Python execution ABI."
             )
 
@@ -129,12 +133,12 @@ def module_namespace(module: CheckedModule, checked: dict | None = None) -> dict
     return namespace
 
 
-def run_scenarios(module: CheckedModule) -> tuple[int, Diagnostic | None]:
+def run_scenarios(module: CheckedModule, z3: SolverInput = "z3") -> tuple[int, Diagnostic | None]:
     if not module.scenarios:
         return 0, None
     namespace = module_namespace(module)
     for count, scenario in enumerate(module.scenarios, 1):
-        if diagnostic := run_scenario(namespace, scenario, str(module.path)):
+        if diagnostic := run_scenario(namespace, scenario, str(module.path), z3=z3):
             return count, diagnostic
     return len(module.scenarios), None
 
@@ -231,7 +235,7 @@ def run_pipeline(checked: Scan, z3: SolverInput, counters: Counters, *, proof: b
     stages = (
         *((("proofs", partial(verify_module, z3=z3)),) if proof else ()),
         ("examples", run_examples),
-        ("scenarios", run_scenarios),
+        ("scenarios", partial(run_scenarios, z3=z3)),
         ("state_machines", run_machines),
         ("sequences", run_sequences),
         ("fuzz_runs", partial(run_fuzz_plans, z3=z3)),

@@ -6,7 +6,13 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import CodeType
 
-from verifiedmark import Diagnostic, SpecDocument, SpecExpectFailure, parse_document
+from verifiedmark import (
+    Diagnostic,
+    SpecDocument,
+    SpecExpectFailure,
+    SpecPermissions,
+    parse_document,
+)
 
 from .constants import constants_for
 from .dependencies import Dependencies, resolve
@@ -28,7 +34,7 @@ from .execution import run_examples as run_examples
 from .execution import run_pipeline
 from .execution import run_scenarios as run_scenarios
 from .fuzz import Fuzz, fuzz_for
-from .interaction import Sequence, compile_sequence
+from .interaction import Sequence, compile_sequence, validate_sequence_bindings
 from .invariants import RecordModel, record_model
 from .linking import binding_overlays, collect_records, link_dependencies
 from .manifests import MANIFEST, effective_document, validate_manifest
@@ -48,7 +54,7 @@ from .proof_selection import prove_selected
 from .python_module import parse_python
 from .records import Records
 from .refinement import check_refinement_signatures, compile_interface
-from .reports import verification_report
+from .reports import collect_checked_inputs, verification_report
 from .scenarios import Scenario, scenarios_for
 from .simulation import Simulation, simulations_for
 from .solver import SolverInput
@@ -83,6 +89,13 @@ class CheckedModule:
     imported_modules: dict[str, "CheckedModule"] = field(default_factory=dict)
     foreign_imports: frozenset[str] = field(default_factory=frozenset)
     foreign_runtimes: dict[str, dict[str, Callable]] = field(default_factory=dict)
+    document_kind: str = "behavior"
+    effective_permissions: SpecPermissions = field(
+        default_factory=lambda: SpecPermissions("only", ["pure"])
+    )
+    effective_overflow: str = "unbounded"
+    effective_limits: tuple[tuple[str, str], ...] = ()
+    checked_inputs: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -204,6 +217,28 @@ def prepare_parsed(
         )
 
 
+def _stub_module(
+    path: Path, document: SpecDocument, graph: Dependencies, linked: list[CheckedModule]
+) -> CheckedModule:
+    return CheckedModule(
+        path,
+        compile("", str(path), "exec"),
+        {},
+        [],
+        [],
+        [],
+        [],
+        [],
+        None,
+        linked_modules=linked,
+        document_kind=document.document_kind,
+        effective_permissions=document.permissions,
+        effective_overflow=document.limits.overflow,
+        effective_limits=tuple(sorted(document.limits.directives.items())),
+        checked_inputs=collect_checked_inputs(path, None, "", graph, linked),
+    )
+
+
 def read_and_check_module(
     path: Path,
     document: SpecDocument,
@@ -218,22 +253,14 @@ def read_and_check_module(
     deps = link_dependencies(path, graph, entry, read_and_check_module, constants)
     children, linked, imports, sources = deps.children, deps.linked, deps.imports, deps.sources
     if path.name == MANIFEST:
-        return CheckedModule(
-            path,
-            compile("", str(path), "exec"),
-            {},
-            [],
-            [],
-            [],
-            [],
-            [],
-            None,
-            linked_modules=linked,
-        ), []
+        return _stub_module(path, document, graph, linked), []
     if document.document_kind == "interface":
         records = collect_records(children.values())
         compile_interface(path, document, markdown, records)
-        return CheckedModule(path, compile("", str(path), "exec"), {}, [], [], [], [], [], None), []
+        return _stub_module(path, document, graph, []), []
+    export_names = {fn.name for fn in document.functions}
+    for sequence in markdown.sequences:
+        validate_sequence_bindings(sequence, document.name, export_names, deps.sequence_targets)
     specs = functions_in(document, markdown)
     native = document.document_kind == "tests"
     source = path.with_name(path.name.removesuffix(".v.md"))
@@ -345,12 +372,23 @@ def read_and_check_module(
         records=module.records,
         model=model,
         source_digest=module.digest,
-        dependency_digests=tuple((dep.path.as_posix(), dep.digest) for dep in graph.nodes.values()),
+        dependency_digests=tuple(
+            (
+                dep.path.as_posix(),
+                f"{dep.digest}:{dep.wasm_digest}" if dep.wasm_digest else dep.digest,
+            )
+            for dep in graph.nodes.values()
+        ),
         type_imports=module.type_imports,
         named_exports=named_exports,
         imported_modules=children,
         foreign_imports=foreign_used,
         foreign_runtimes=deps.foreign_runtimes,
+        document_kind=document.document_kind,
+        effective_permissions=document.permissions,
+        effective_overflow=document.limits.overflow,
+        effective_limits=tuple(sorted(document.limits.directives.items())),
+        checked_inputs=collect_checked_inputs(path, source, module.digest, graph, linked),
         mutation=None
         if native
         or capabilities

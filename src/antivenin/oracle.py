@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TextIO
 
-from verifiedmark import Diagnostic, parse_document
+from verifiedmark import AST_SCHEMA_VERSION, Diagnostic, parse_document
 
 from . import PROFILE, __version__
 from .discovery import SUFFIX, discover
@@ -210,7 +210,7 @@ def _function_names(arguments: dict) -> tuple[str, ...]:
 
 def _ast(document, diagnostics: list[Diagnostic]) -> dict:
     payload = {
-        "schema_version": "verifiedmark-ast/0.2",
+        "schema_version": AST_SCHEMA_VERSION,
         "profile": PROFILE,
         "passed": document is not None,
         "diagnostics": [diagnostic.to_dict() for diagnostic in diagnostics],

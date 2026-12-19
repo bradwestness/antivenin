@@ -119,19 +119,23 @@ def compile_proofs(path, source, specs, functions, model, interfaces, proofs, *,
                 )
             continue
         try:
+            has_post = any(clause.kind != "given" for clause in spec.function.contracts)
+            has_iface = any(spec.function.name in iface.methods for iface in interfaces)
+            checks = [*body.checks, *(body.raise_checks if has_post or has_iface else ())]
             proof = build_proof(
                 spec,
                 names,
                 paths,
                 model.constants,
-                body_checks=body.checks,
+                body_checks=checks,
                 source=source,
                 records=model,
                 host_terms=tuple(body.helpers.host_terms.values()),
                 assumptions=tuple(body.helpers.assumptions),
             )
             domain = integer_domains(replace(proof, host_terms=()))
-            exports[name] = callable_model(spec, names, paths, proof, domain)
+            if paths and (not body.raise_checks or has_post or has_iface):
+                exports[name] = callable_model(spec, names, paths, proof, domain)
             if body.function.ports and not (spec.function.contracts or proof.obligations):
                 continue
             proofs[name] = proof

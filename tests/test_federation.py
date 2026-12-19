@@ -18,24 +18,36 @@ from antivenin.verification import run
 Z3 = shutil.which("z3")
 
 
+def _digest(raw: bytes, algorithm: str = "sha256") -> str:
+    if algorithm == "blake3":
+        return f"blake3:{blake3(raw).hexdigest()}"
+    return f"sha256:{hashlib.sha256(raw).hexdigest()}"
+
+
 def _receipt(
     spec_key: str,
     raw: bytes,
     profile: str,
     *,
+    checked_inputs: dict[str, bytes] | None = None,
+    overflow: str = "unbounded",
+    capabilities: list[str] | None = None,
+    eligible: bool = True,
+    core: str = "verifiedmark-core/0.3",
     tool_name: str = "custom-verifier",
     algorithm: str = "sha256",
     passed: bool = True,
     stage: str = "ok",
     extensions: dict | None = None,
 ) -> dict:
-    digest = (
-        f"blake3:{blake3(raw).hexdigest()}"
-        if algorithm == "blake3"
-        else f"sha256:{hashlib.sha256(raw).hexdigest()}"
+    spec_digest = _digest(raw, algorithm)
+    inputs = (
+        {k: _digest(v, algorithm) for k, v in checked_inputs.items()}
+        if checked_inputs is not None
+        else {spec_key: spec_digest}
     )
-    report = {
-        "schema_version": "verifiedmark-report/0.2",
+    report: dict = {
+        "schema_version": "verifiedmark-report/0.3",
         "profile": profile,
         "tool": {"name": tool_name, "version": "1.0.0"},
         "passed": passed,
@@ -51,7 +63,24 @@ def _receipt(
             "simulations_run": 0,
         },
         "diagnostics": [],
-        "digests": {spec_key: digest},
+        "digests": {spec_key: spec_digest},
+        "evidence": [
+            {
+                "spec": spec_key,
+                "spec_digest": spec_digest,
+                "core": core,
+                "profile": profile,
+                "effective_policy": {
+                    "permissions": {
+                        "mode": "only",
+                        "capabilities": capabilities or ["pure"],
+                    },
+                    "overflow": overflow,
+                },
+                "checked_inputs": inputs,
+                "eligible": eligible,
+            }
+        ],
     }
     if extensions is not None:
         report["extensions"] = extensions
@@ -88,6 +117,7 @@ class FederationTests(unittest.TestCase):
             "- When `cents == 0`, returns `result == 0`\n"
             "- When `cents > 0`, returns `result == cents + 5`\n",
         )
+        foreign_src = self.write(".trn/pricing.trn", "(module pricing)\n")
         consumer = self.write(
             "consumer.py.v.md",
             "# py/consumer\n\n"
@@ -106,7 +136,8 @@ class FederationTests(unittest.TestCase):
         receipt = _receipt(
             "pricing.trn.v.md",
             foreign.read_bytes(),
-            "verifiedmark-wasm/0.2",
+            "verifiedmark-wasm/0.3",
+            checked_inputs={".trn/pricing.trn": foreign_src.read_bytes()},
             tool_name="custom-wasm-prover",
             algorithm="blake3",
         )
@@ -121,11 +152,20 @@ class FederationTests(unittest.TestCase):
         report = json.loads(buffer.getvalue())
         self.assertEqual(validate_report(report), [])
         self.assertTrue(report["passed"], report)
+        self.assertEqual(report["schema_version"], "verifiedmark-report/0.3")
         self.assertEqual(report["summary"]["proofs_proved"], 1)
+        self.assertTrue(report["evidence"][0]["eligible"])
 
         # Without the bundle (and no sidecar), verification fails closed at dependencies.
         missing = self.check(consumer)
         self.assertEqual(missing["stage"], "dependencies")
+
+        # Stale checked_inputs bytes invalidate the receipt at dependencies.
+        foreign_src.write_text("(module pricing-edited)\n", encoding="utf-8")
+        stale_input = self.check(consumer, attestations=bundle)
+        self.assertEqual(stale_input["stage"], "dependencies")
+        self.assertIn("Checked input digest differs", stale_input["diagnostics"][0]["message"])
+        foreign_src.write_text("(module pricing)\n", encoding="utf-8")
 
         # Stale spec bytes invalidate the receipt digest.
         foreign.write_text(foreign.read_text(encoding="utf-8") + "\n", encoding="utf-8")
@@ -143,7 +183,7 @@ class FederationTests(unittest.TestCase):
             "- Given `cents >= 10`\n"
             "- Returns `result > cents`\n",
         )
-        receipt = _receipt("quote.go.v.md", foreign.read_bytes(), "verifiedmark-go/0.1")
+        receipt = _receipt("quote.go.v.md", foreign.read_bytes(), "verifiedmark-go/0.2")
         bundle = self.write(
             "receipts.json", json.dumps([{"spec": "quote.go.v.md", "report": receipt}])
         )
@@ -213,12 +253,12 @@ class FederationTests(unittest.TestCase):
 
     def test_recognizes_all_foreign_profiles_with_any_tool_name(self):
         profiles = (
-            ("mod.rs.v.md", "verifiedmark-rust/0.2"),
-            ("mod.cs.v.md", "verifiedmark-dotnet/0.2"),
-            ("mod.wasm.v.md", "verifiedmark-wasm/0.2"),
-            ("mod.trn.v.md", "verifiedmark-wasm/0.2"),
-            ("mod.go.v.md", "verifiedmark-go/0.1"),
-            ("mod.ts.v.md", "verifiedmark-ts/0.1"),
+            ("mod.rs.v.md", "verifiedmark-rust/0.3"),
+            ("mod.cs.v.md", "verifiedmark-dotnet/0.3"),
+            ("mod.wasm.v.md", "verifiedmark-wasm/0.3"),
+            ("mod.trn.v.md", "verifiedmark-wasm/0.3"),
+            ("mod.go.v.md", "verifiedmark-go/0.2"),
+            ("mod.ts.v.md", "verifiedmark-ts/0.2"),
         )
         for filename, profile_id in profiles:
             with self.subTest(filename=filename, profile_id=profile_id):
@@ -257,7 +297,7 @@ class FederationTests(unittest.TestCase):
                 report = self.check(consumer, attestations=bundle)
                 self.assertTrue(report["passed"], report)
 
-    def test_rejects_partial_check_and_prove_only_receipts(self):
+    def test_rejects_partial_ineligible_policy_mismatch_and_v02_receipts(self):
         foreign = self.write(
             "service.ts.v.md",
             "# ts/service\n\n"
@@ -280,18 +320,57 @@ class FederationTests(unittest.TestCase):
             "app.py",
             "import service\n\n\ndef check_ok(n: int) -> bool:\n    return service.ok(n)\n",
         )
-        for bad_ext in (
-            {"mode": "check"},
-            {"mode": "prove"},
-            {"core_conformance": "partial"},
-        ):
-            with self.subTest(extensions=bad_ext):
-                receipt = _receipt(
+        raw = foreign.read_bytes()
+        bad_receipts = [
+            (
+                "mode check",
+                _receipt(
+                    "service.ts.v.md", raw, "verifiedmark-ts/0.2", extensions={"mode": "check"}
+                ),
+            ),
+            (
+                "mode prove",
+                _receipt(
+                    "service.ts.v.md", raw, "verifiedmark-ts/0.2", extensions={"mode": "prove"}
+                ),
+            ),
+            (
+                "partial conformance",
+                _receipt(
                     "service.ts.v.md",
-                    foreign.read_bytes(),
-                    "verifiedmark-ts/0.1",
-                    extensions=bad_ext,
-                )
+                    raw,
+                    "verifiedmark-ts/0.2",
+                    extensions={"core_conformance": "partial"},
+                ),
+            ),
+            (
+                "ineligible evidence",
+                _receipt("service.ts.v.md", raw, "verifiedmark-ts/0.2", eligible=False),
+            ),
+            (
+                "old core",
+                _receipt(
+                    "service.ts.v.md", raw, "verifiedmark-ts/0.2", core="verifiedmark-core/0.2"
+                ),
+            ),
+            ("bv overflow", _receipt("service.ts.v.md", raw, "verifiedmark-ts/0.2", overflow="bv")),
+            (
+                "widened caps",
+                _receipt("service.ts.v.md", raw, "verifiedmark-ts/0.2", capabilities=["io"]),
+            ),
+            (
+                "empty checked_inputs",
+                _receipt("service.ts.v.md", raw, "verifiedmark-ts/0.2", checked_inputs={}),
+            ),
+        ]
+        # Also verify legacy v0.2 receipt without evidence[] fails closed.
+        legacy = _receipt("service.ts.v.md", raw, "verifiedmark-ts/0.1")
+        legacy["schema_version"] = "verifiedmark-report/0.2"
+        del legacy["evidence"]
+        bad_receipts.append(("legacy v0.2", legacy))
+
+        for label, receipt in bad_receipts:
+            with self.subTest(case=label):
                 bundle = self.write(
                     "receipts.json", json.dumps([{"spec": "service.ts.v.md", "report": receipt}])
                 )
@@ -310,7 +389,14 @@ class FederationTests(unittest.TestCase):
         )
         self.write(
             "logger.ts.v.md.verified.json",
-            json.dumps(_receipt("logger.ts.v.md", foreign_io.read_bytes(), "verifiedmark-ts/0.1")),
+            json.dumps(
+                _receipt(
+                    "logger.ts.v.md",
+                    foreign_io.read_bytes(),
+                    "verifiedmark-ts/0.2",
+                    capabilities=["io"],
+                )
+            ),
         )
         empty_bundle = self.write("empty.json", "[]")
         self.write(
@@ -374,7 +460,7 @@ class FederationTests(unittest.TestCase):
         )
         self.write(
             "math.go.v.md.verified.json",
-            json.dumps(_receipt("math.go.v.md", foreign.read_bytes(), "verifiedmark-go/0.1")),
+            json.dumps(_receipt("math.go.v.md", foreign.read_bytes(), "verifiedmark-go/0.2")),
         )
         spec = self.write(
             "exec_consumer.py.v.md",

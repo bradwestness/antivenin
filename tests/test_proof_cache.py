@@ -54,7 +54,11 @@ def test_cache_reuses_only_valid_proof_receipts(monkeypatch: pytest.MonkeyPatch,
     source.write_text(
         source.read_text(encoding="utf-8") + "# Changed snapshot.\n", encoding="utf-8"
     )
-    assert run([spec], proof=True, z3=z3) == first
+    updated = run([spec], proof=True, z3=z3)
+    assert updated["evidence"][0]["checked_inputs"] != first["evidence"][0]["checked_inputs"]
+    assert {k: v for k, v in updated.items() if k != "evidence"} == {
+        k: v for k, v in first.items() if k != "evidence"
+    }
     assert len(calls) == fresh
 
 
@@ -87,7 +91,11 @@ def test_linked_spec_bytes_are_part_of_the_snapshot(tmp_path: Path):
     saved = set(cache.glob("*.unsat"))
     assert saved
     stock.write_text(stock.read_text(encoding="utf-8") + "\n<!-- Snapshot change. -->\n")
-    assert run([lifecycle], proof=True, z3=z3) == first
+    updated = run([lifecycle], proof=True, z3=z3)
+    assert updated["evidence"][0]["checked_inputs"] != first["evidence"][0]["checked_inputs"]
+    assert {k: v for k, v in updated.items() if k != "evidence"} == {
+        k: v for k, v in first.items() if k != "evidence"
+    }
     assert set(cache.glob("*.unsat")) > saved
 
 

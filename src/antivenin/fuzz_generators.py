@@ -60,6 +60,14 @@ class Generator:
         )
 
     @property
+    def has_distinct_endpoints(self) -> bool:
+        if self.kind is BUFFER and self.values is not None:
+            return self.low != self.high or self.values[0] != self.values[1]
+        if self.kind is bool:
+            return False
+        return self.low != self.high
+
+    @property
     def needs_nonempty_lower_sample(self) -> bool:
         return (
             self.kind == BUFFER
