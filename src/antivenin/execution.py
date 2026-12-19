@@ -90,12 +90,27 @@ def verify_module(module: CheckedModule, z3: SolverInput) -> tuple[int, Diagnost
     return total + len(module.proofs), None
 
 
+class ForeignNamespace:
+    """Fail-closed runtime stub for proof-only foreign specification imports."""
+
+    def __init__(self, alias: str):
+        self._alias = alias
+
+    def __getattr__(self, name: str):
+        def _unsupported(*args, **kwargs):
+            raise ValueError(
+                f"Foreign export {self._alias}.{name} is proof-only and has no Python execution ABI."
+            )
+
+        return _unsupported
+
+
 def module_namespace(module: CheckedModule, checked: dict | None = None) -> dict:
     if checked is None:
         checked = {}
     if namespace := checked.get(module.path.resolve()):
         return namespace
-    imports = {}
+    imports = {alias: ForeignNamespace(alias) for alias in module.foreign_imports}
     for alias, child in module.children.items():
         namespace = module_namespace(child, checked)
         imports[alias] = SimpleNamespace(**{name: namespace[name] for name in child.exports})
@@ -130,9 +145,13 @@ def run_tests(module: CheckedModule) -> tuple[int, Diagnostic | None]:
 def run_sequences(module: CheckedModule) -> tuple[int, Diagnostic | None]:
     if not module.sequences:
         return 0, None
-    namespace = module_namespace(module)
+    checked: dict = {}
+    namespace = module_namespace(module, checked)
+    imported = {
+        alias: module_namespace(child, checked) for alias, child in module.imported_modules.items()
+    }
     for count, sequence in enumerate(module.sequences, 1):
-        if issue := run_sequence(sequence, namespace, str(module.path)):
+        if issue := run_sequence(sequence, namespace, str(module.path), imported):
             return count, issue
     return len(module.sequences), None
 

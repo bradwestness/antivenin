@@ -62,3 +62,102 @@ class DiagramTests(unittest.TestCase):
         self.assertEqual(issue["stage"], "scenario")
         self.assertEqual(issue["witness"]["seed"], 12)
         self.assertEqual(issue["witness"]["actual"], 5)
+
+    def test_sequence_dispatches_distinct_participants_with_same_export_name(self):
+        (self.root / "pyproject.toml").touch()
+        (self.root / "alpha.py.v.md").write_text(
+            "# services/alpha\n\n"
+            "## Permissions\n- Only: `io`\n\n"
+            "## Behavior\n\n"
+            "### `status(*, write_stdout: Callable[[bytes], None]) -> str`\n"
+            '- Returns `result == "alpha-ok"`\n',
+            encoding="utf-8",
+        )
+        (self.root / "alpha.py").write_text(
+            "from collections.abc import Callable\n\n\n"
+            "def status(*, write_stdout: Callable[[bytes], None]) -> str:\n"
+            "    write_stdout(b'alpha-log')\n"
+            "    return 'alpha-ok'\n",
+            encoding="utf-8",
+        )
+        (self.root / "beta.py.v.md").write_text(
+            "# services/beta\n\n"
+            "## Permissions\n- Only: `io`\n\n"
+            "## Behavior\n\n"
+            "### `status(*, write_stdout: Callable[[bytes], None]) -> str`\n"
+            '- Returns `result == "beta-ok"`\n',
+            encoding="utf-8",
+        )
+        (self.root / "beta.py").write_text(
+            "from collections.abc import Callable\n\n\n"
+            "def status(*, write_stdout: Callable[[bytes], None]) -> str:\n"
+            "    write_stdout(b'beta-log')\n"
+            "    return 'beta-ok'\n",
+            encoding="utf-8",
+        )
+        (self.root / "coordinator.py.v.md").write_text(
+            "# services/coordinator\n\n"
+            "## Permissions\n- Only: `io`\n\n"
+            "## Imports\n"
+            "- `alpha` from `alpha.py.v.md`\n"
+            "- `beta` from `beta.py.v.md`\n\n"
+            "## Behavior\n\n"
+            "### `status(*, write_stdout: Callable[[bytes], None]) -> str`\n"
+            '- Returns `result == "local-ok"`\n\n'
+            "## Sequence: distinct status participants\n"
+            "```mermaid\n"
+            "sequenceDiagram\n"
+            "  participant Client\n"
+            "  participant Local as services/coordinator\n"
+            "  participant A as alpha\n"
+            "  participant B as services/beta\n"
+            "  Client->>Local: status()\n"
+            '  Local-->>Client: "local-ok"\n'
+            '  Note over Local: stdout "local-log"\n'
+            "  Client->>A: status()\n"
+            '  A-->>Client: "alpha-ok"\n'
+            '  Note over A: stdout "alpha-log"\n'
+            "  Client->>B: status()\n"
+            '  B-->>Client: "beta-ok"\n'
+            '  Note over B: stdout "beta-log"\n'
+            "```\n",
+            encoding="utf-8",
+        )
+        (self.root / "coordinator.py").write_text(
+            "from collections.abc import Callable\n\n\n"
+            "def status(*, write_stdout: Callable[[bytes], None]) -> str:\n"
+            "    write_stdout(b'local-log')\n"
+            "    return 'local-ok'\n",
+            encoding="utf-8",
+        )
+
+        report = self.verify("coordinator")
+        self.assertTrue(report["passed"], report)
+        self.assertEqual(report["extensions"]["sequences_checked"], 1)
+
+        # Swapping stdout expectations proves each participant ran its own implementation.
+        self.change(
+            "coordinator.py.v.md",
+            'Note over B: stdout "beta-log"',
+            'Note over B: stdout "alpha-log"',
+        )
+        [issue] = self.verify("coordinator")["diagnostics"]
+        self.assertEqual(issue["stage"], "scenario")
+        self.assertIn("stdout differs", issue["message"])
+
+        # Ambiguous unbound receiver when multiple participants export status() must fail.
+        self.change(
+            "coordinator.py.v.md",
+            'Note over B: stdout "alpha-log"',
+            'Note over B: stdout "beta-log"',
+        )
+        self.change("coordinator.py.v.md", "participant A as alpha", "participant A")
+        [issue] = self.verify("coordinator")["diagnostics"]
+        self.assertEqual(issue["stage"], "parse")
+        self.assertIn("Ambiguous or unbound", issue["message"])
+
+        # Explicitly unbound `as` target must also fail.
+        self.change("coordinator.py.v.md", "participant A", "participant A as nonexistent")
+        [issue] = self.verify("coordinator")["diagnostics"]
+        self.assertEqual(issue["stage"], "parse")
+        self.assertIn("Unbound sequence participant", issue["message"])

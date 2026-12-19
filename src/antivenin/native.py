@@ -9,6 +9,8 @@ from verifiedmark.syntax import detect_fence_open
 from .errors import IndeterminateDiagnostic
 from .value_types import Sort
 
+EXPECTED_FAILURE_KINDS = frozenset({"behavior", "tests"})
+
 
 @dataclass(frozen=True)
 class NativeTest:
@@ -61,8 +63,20 @@ def expects_failure(expected: SpecExpectFailure | None, issue: Diagnostic) -> bo
     )
 
 
+def expects_failures(expected: SpecExpectFailure | None, issues: list[Diagnostic]) -> bool:
+    return (
+        expected is not None
+        and bool(issues)
+        and all(
+            not isinstance(issue, IndeterminateDiagnostic) and issue.stage == expected.stage
+            for issue in issues
+        )
+        and any(expects_failure(expected, issue) for issue in issues)
+    )
+
+
 def expected_parse_failure(text: str) -> SpecExpectFailure | None:
-    """Recover a native test's expectation even when the rest cannot parse."""
+    """Recover a negative spec's expectation even when the rest cannot parse."""
     if "## expect failure" not in text.lower():
         return None
     fence = None
@@ -84,8 +98,8 @@ def expected_parse_failure(text: str) -> SpecExpectFailure | None:
             directives.append(line)
     if (
         sections.count("expect failure") != 1
-        or sections.count("tests") != 1
-        or {"behavior", "interface"}.intersection(sections)
+        or sections.count("tests") + sections.count("behavior") != 1
+        or "interface" in sections
     ):
         return None
     keys = [line[2:].partition(":")[0].strip().lower() for line in directives]

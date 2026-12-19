@@ -46,7 +46,7 @@ def validate_diagrams(
     if "topology" in markdown.sections and not document.topology:
         raise VerificationError("Topology requires a Mermaid flowchart.", stage="parse")
     for sequence in markdown.sequences:
-        validate_sequence_shape(sequence, exports)
+        validate_sequence_shape(sequence, exports, has_imports=bool(document.imports))
     if len(document.state_machines) != len(markdown.state_machines):
         raise VerificationError("Each state machine needs one Mermaid fence.", stage="parse")
     for machine, line in zip(document.state_machines, markdown.state_machines, strict=True):
