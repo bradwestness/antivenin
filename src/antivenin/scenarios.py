@@ -24,7 +24,7 @@ from .scenario_runner import (
 from .signature import scalar_literal
 from .string_literals import STRING, STRING_TOKEN, decode_string
 from .value_types import Value
-from .virtual_host import Clock, File, Response, Row, virtual_path
+from .virtual_host import Clock, File, Response, Row, Stdin, virtual_path
 
 CLOCK = re.compile(
     r"""clock\s*=\s*(['"])(\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.[0-9]+)?)(?:[Zz]|\+00:00)\1"""
@@ -34,9 +34,20 @@ HTTP = re.compile(r"http ([A-Za-z0-9!#$%&'*+.^_`|~-]+) (" + STRING_TOKEN + r")\s
 HTTP_COUNT = re.compile(r"was called ([0-9]+) times( in last call)?")
 FAILS_WITH = re.compile(r"fails\s+with\s+(" + STRING_TOKEN + r")")
 ADVANCE = re.compile(r"advance_clock\(([0-9]+)\s*(ms|s|m|h)\)")
-ASSERTION = re.compile(r"(returns|stdout)\s+(==|contains)\s+(.+)")
+ASSERTION = re.compile(r"(returns|stdout|stderr)\s+(==|contains)\s+(.+)")
 RETURN_SHORTHAND = re.compile(r"returns\s+(?!==|contains\b)(.+)")
 SEED = re.compile(r"seed\s*=\s*(-?[0-9]+)")
+STDIN = re.compile(r"stdin\s*=\s*(.+)")
+FS_DIR = re.compile(r"fs\s+dir\s+" + STRING_TOKEN + r"\s+(?:exists|is\s+absent)")
+PROC_STUB = re.compile(r"proc\s+" + STRING_TOKEN + r"(?:\s+\[.*\])?\s+->\s+.+")
+PROC_CALL = re.compile(r"proc\s+" + STRING_TOKEN + r"(?:\s+\[.*\])?\s+was\s+(.+)")
+HTTP_INBOUND_REQ = re.compile(
+    r"http\s+request\s+[A-Z]+\s+" + STRING_TOKEN + r"(?:\s+headers\s+\{.*\})?(?:\s+body\s+.+)?"
+)
+HTTP_RESP_STATUS = re.compile(r"http\s+response\s+status\s*==\s*([0-9]{3})")
+HTTP_RESP_OTHER = re.compile(
+    r"http\s+response\s+(?:header\s+" + STRING_TOKEN + r"|body)\s+(?:==|contains)\s+.+"
+)
 MILLISECONDS = {"ms": 1, "s": 1000, "m": 60_000, "h": 3_600_000}
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
@@ -51,6 +62,7 @@ class Expect:
     value: Value
     stdout: bool = False
     contains: bool = False
+    stderr: bool = False
 
 
 @dataclass(frozen=True)
@@ -69,7 +81,16 @@ class ExpectFailure:
 
 
 ScenarioStep = (
-    Clock | Row | File | Response | Seed | Invocation | Expect | ExpectRequest | ExpectFailure
+    Clock
+    | Row
+    | File
+    | Response
+    | Seed
+    | Stdin
+    | Invocation
+    | Expect
+    | ExpectRequest
+    | ExpectFailure
 )
 
 
@@ -177,9 +198,11 @@ def parse_fails_with(text: str) -> ExpectFailure:
     return ExpectFailure(fault)
 
 
-def setup_step(text: str) -> Clock | Row | File | Response | Seed:
+def setup_step(text: str) -> Clock | Row | File | Response | Seed | Stdin:
     if match := SEED.fullmatch(text):
         return Seed(int(match[1]))
+    if match := STDIN.fullmatch(text):
+        return Stdin(as_bytes(value(match[1].strip())))
     if match := CLOCK.fullmatch(text):
         whole, _, fraction = match[2].partition(".")
         instant = datetime.fromisoformat(whole + "+00:00")
@@ -202,9 +225,10 @@ def expect_step(
     if match := ASSERTION.fullmatch(text):
         target, operator, raw = match.groups()
         stdout = target == "stdout"
+        stderr = target == "stderr"
         contains = operator == "contains"
-        kind = bytes if stdout or contains else spec.signature.return_annotation
-        return Expect(checked_cell(data, raw, kind, spec.overflow, line), stdout, contains)
+        kind = bytes if stdout or stderr or contains else spec.signature.return_annotation
+        return Expect(checked_cell(data, raw, kind, spec.overflow, line), stdout, contains, stderr)
     if match := RETURN_SHORTHAND.fullmatch(text):
         return Expect(
             checked_cell(
@@ -220,11 +244,42 @@ def expect_step(
     raise ValueError("Unsupported scenario assertion.")
 
 
+def validate_setup_clause(text: str) -> None:
+    if FS_DIR.fullmatch(text) or PROC_STUB.fullmatch(text) or HTTP_INBOUND_REQ.fullmatch(text):
+        return
+    setup_step(text)
+
+
+def _validate_proc_assertion(text: str) -> None:
+    match = PROC_CALL.fullmatch(text)
+    if match is None:
+        raise ValueError("Malformed proc scenario assertion.")
+    op = match[1].strip()
+    if op in {"called", "not called"} or op.startswith("called with "):
+        return
+    if not re.fullmatch(r"called\s+[0-9]+\s+times(?:\s+in\s+last\s+call)?", op):
+        raise ValueError("Malformed proc call-count assertion.")
+
+
+def _validate_core04_assertion(text: str) -> bool:
+    if FS_DIR.fullmatch(text):
+        return True
+    if text.startswith("proc "):
+        _validate_proc_assertion(text)
+        return True
+    if text.startswith("http response status"):
+        match = HTTP_RESP_STATUS.fullmatch(text)
+        if match is None or not 100 <= int(match[1]) <= 599:
+            raise ValueError("Invalid HTTP response status assertion.")
+        return True
+    return HTTP_RESP_OTHER.fullmatch(text) is not None
+
+
 def validate_assertion(text: str) -> None:
     if text.startswith("fails"):
         parse_fails_with(text)
         return
-    if ASSERTION.fullmatch(text):
+    if _validate_core04_assertion(text) or ASSERTION.fullmatch(text):
         return
     if match := RETURN_SHORTHAND.fullmatch(text):
         try:

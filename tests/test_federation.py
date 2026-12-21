@@ -152,7 +152,7 @@ class FederationTests(unittest.TestCase):
         report = json.loads(buffer.getvalue())
         self.assertEqual(validate_report(report), [])
         self.assertTrue(report["passed"], report)
-        self.assertEqual(report["schema_version"], "verifiedmark-report/0.3")
+        self.assertEqual(report["schema_version"], "verifiedmark-report/0.4")
         self.assertEqual(report["summary"]["proofs_proved"], 1)
         self.assertTrue(report["evidence"][0]["eligible"])
 

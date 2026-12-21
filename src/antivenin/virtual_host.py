@@ -43,6 +43,11 @@ class Request:
     body: bytes
 
 
+@dataclass(frozen=True)
+class Stdin:
+    value: bytes
+
+
 @dataclass
 class VirtualHost:
     clock_ms: int | None = None
@@ -52,7 +57,9 @@ class VirtualHost:
     files: dict[str, bytes] = field(default_factory=dict)
     responses: dict[tuple[str, str], Response] = field(default_factory=dict)
     requests: list[Request] = field(default_factory=list)
+    stdin: bytes = b""
     stdout: bytes = b""
+    stderr: bytes = b""
     status: int | None = None
 
     def clock(self) -> int:
@@ -108,14 +115,24 @@ class VirtualHost:
         self.calls.append("http_status")
         return self.status
 
+    def read_stdin(self) -> bytes:
+        self.calls.append("read_stdin")
+        return self.stdin
+
     def write_stdout(self, data: bytes) -> None:
         self.calls.append("write_stdout")
         self.stdout += data
 
-    def apply_setup(self, step: Clock | Row | File | Response) -> None:
+    def write_stderr(self, data: bytes) -> None:
+        self.calls.append("write_stderr")
+        self.stderr += data
+
+    def apply_setup(self, step: Clock | Row | File | Response | Stdin) -> None:
         match step:
             case Clock(ticks=ticks, advance=False):
                 self.clock_ms = ticks
+            case Stdin(value=data):
+                self.stdin = data
             case Row(key=key, value=None, setup=True):
                 self.rows.pop(key, None)
             case Row(key=key, value=item, setup=True):
