@@ -13,7 +13,13 @@ from .examples import validate_table_headers
 from .fuzz_generators import parse_generator
 from .interaction import validate_sequence_shape
 from .invocations import CALL, bind_invocation
-from .scenarios import ADVANCE, Seed, setup_step, validate_assertion
+from .scenarios import (
+    ADVANCE,
+    Seed,
+    setup_step,
+    validate_assertion,
+    validate_setup_clause,
+)
 from .state_machine import parse_diagram, validate_graph
 
 
@@ -110,7 +116,7 @@ def validate_simulation_setup(clauses: list[str], line: int) -> None:
 def validate_scenario_step(kind: str, text: str, line: int, exports: dict[str, Signature]) -> None:
     try:
         if kind == "given":
-            setup_step(text)
+            validate_setup_clause(text)
         elif kind == "when":
             if ADVANCE.fullmatch(text):
                 return

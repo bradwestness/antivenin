@@ -54,7 +54,9 @@ class Example:
     records: Records = field(default_factory=dict, repr=False)
     ports: dict[str, Port] = field(default_factory=dict, repr=False)
     seed: int = 0
+    stdin: bytes | None = None
     stdout: bytes | None = None
+    stderr: bytes | None = None
 
     @property
     def id(self) -> str:
@@ -65,6 +67,7 @@ class Example:
 class ExampleOutcome:
     value: Value
     stdout: bytes
+    stderr: bytes = b""
 
 
 class FencedCell(str):
@@ -193,11 +196,13 @@ def validate_table_headers(headers, signature: Signature, line: int) -> list[str
         required.add("returns")
     if len(columns) != len(set(columns)) or not required <= set(columns) <= required | {
         "seed",
+        "stdin",
         "stdout",
+        "stderr",
         "returns",
     }:
         raise VerificationError(
-            f"Example headers must name {', '.join(sorted(required))} and optional seed or stdout.",
+            f"Example headers must name {', '.join(sorted(required))} and optional seed, stdin, stdout, or stderr.",
             stage="parse",
             line=line,
         )
@@ -235,7 +240,7 @@ def make_example(
 ) -> Example:
     ports = ports_for(spec.signature)
     if extra := cells.keys() - (
-        {"returns", "seed", "stdout", *spec.signature.parameters} - ports.keys()
+        {"returns", "seed", "stdin", "stdout", "stderr", *spec.signature.parameters} - ports.keys()
     ):
         raise VerificationError(
             f"Unknown example bindings {sorted(extra)}.", stage="parse", line=line
@@ -281,7 +286,9 @@ def make_example(
         raise VerificationError(
             "Example seed is outside the nonnegative 64-bit range.", stage="parse", line=line
         )
+    stdin = data.cell(cells["stdin"], bytes, line) if "stdin" in cells else None
     stdout = data.cell(cells["stdout"], bytes, line) if "stdout" in cells else None
+    stderr = data.cell(cells["stderr"], bytes, line) if "stderr" in cells else None
     return Example(
         spec.function.name,
         line,
@@ -292,7 +299,9 @@ def make_example(
         data.records,
         ports,
         seed,
+        stdin,
         stdout,
+        stderr,
     )
 
 
@@ -342,14 +351,16 @@ def namespace_for(code: CodeType, imports: dict | None = None) -> dict:
 
 
 def example_value(namespace: dict, example: Example) -> ExampleOutcome:
-    host = VirtualHost(clock_ms=example.seed, rng=random.Random(example.seed))
+    host = VirtualHost(
+        clock_ms=example.seed, rng=random.Random(example.seed), stdin=example.stdin or b""
+    )
     ports = {name: getattr(host, port.parameter) for name, port in example.ports.items()}
     actual = namespace[example.function](
         *(as_python(arg, namespace) for arg in example.args),
         **{name: as_python(arg, namespace) for name, arg in example.kwargs.items()},
         **ports,
     )
-    return ExampleOutcome(from_python(actual, example.records, namespace), host.stdout)
+    return ExampleOutcome(from_python(actual, example.records, namespace), host.stdout, host.stderr)
 
 
 def matches_example(actual: ExampleOutcome, example: Example) -> bool:
@@ -357,4 +368,5 @@ def matches_example(actual: ExampleOutcome, example: Example) -> bool:
         type(actual.value) is type(example.expected)
         and actual.value == example.expected
         and (example.stdout is None or actual.stdout == example.stdout)
+        and (example.stderr is None or actual.stderr == example.stderr)
     )

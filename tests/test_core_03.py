@@ -31,8 +31,8 @@ class Core03Tests(unittest.TestCase):
     def check(self, spec: Path, *, proof: bool = True, functions: tuple[str, ...] | None = None):
         report = run([spec], proof=proof, z3=Z3 or "missing", functions=functions)
         self.assertEqual(validate_report(report), [], report)
-        self.assertEqual(report["schema_version"], "verifiedmark-report/0.3")
-        self.assertEqual(report["profile"], "verifiedmark-python/0.2")
+        self.assertEqual(report["schema_version"], "verifiedmark-report/0.4")
+        self.assertEqual(report["profile"], "verifiedmark-python/0.3")
         return report
 
     def test_report_v03_emits_structured_evidence_with_effective_policy_and_inputs(self):
@@ -59,8 +59,8 @@ class Core03Tests(unittest.TestCase):
             self.assertEqual(
                 ev["spec_digest"], f"sha256:{hashlib.sha256(spec.read_bytes()).hexdigest()}"
             )
-            self.assertEqual(ev["core"], "verifiedmark-core/0.3")
-            self.assertEqual(ev["profile"], "verifiedmark-python/0.2")
+            self.assertEqual(ev["core"], "verifiedmark-core/0.4")
+            self.assertEqual(ev["profile"], "verifiedmark-python/0.3")
             self.assertEqual(
                 ev["effective_policy"],
                 {

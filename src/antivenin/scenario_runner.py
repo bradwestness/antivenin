@@ -18,7 +18,7 @@ from .records import from_python
 from .signature import ports_for
 from .solver import SolverInput
 from .value_types import Value, report_value
-from .virtual_host import Clock, File, Response, Row, VirtualHost
+from .virtual_host import Clock, File, Response, Row, Stdin, VirtualHost
 
 if TYPE_CHECKING:
     from .scenarios import Expect, ExpectFailure, ExpectRequest, Scenario, ScenarioStep
@@ -95,6 +95,7 @@ def _invoke_step(
     z3: SolverInput,
 ) -> Diagnostic | None:
     host.stdout = b""
+    host.stderr = b""
     state.last_call_request_start = len(host.requests)
     state.actual = None
     state.has_return = False
@@ -198,12 +199,12 @@ def _run_normal_step(
             case Clock(ticks=ticks, advance=True):
                 host.clock_ms = host.clock() + ticks
                 return None
-            case Clock() | Row(setup=True) | File(setup=True) | Response():
+            case Clock() | Row(setup=True) | File(setup=True) | Response() | Stdin():
                 host.apply_setup(step)
                 return None
             case Invocation():
                 return _invoke_step(step, line, scenario, namespace, host, state, spec, z3)
-            case Expect(stdout=False) if not state.has_return:
+            case Expect(stdout=False, stderr=False) if not state.has_return:
                 return scenario_diagnostic(
                     scenario, spec, line, "Cannot assert returns after a failed invocation."
                 )
@@ -222,7 +223,7 @@ def observe(step: Expect | Row | File | ExpectRequest, host: VirtualHost, state:
     from .scenarios import Expect, ExpectRequest
 
     if isinstance(step, Expect):
-        observed = host.stdout if step.stdout else state.actual
+        observed = host.stderr if step.stderr else (host.stdout if step.stdout else state.actual)
         return (
             (True, step.value in _as_bytes(observed)) if step.contains else (step.value, observed)
         )

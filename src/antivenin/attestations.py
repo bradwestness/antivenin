@@ -21,13 +21,16 @@ from .value_types import IntWidth, Sort
 from .wasm_binary import WasmDecodeError, WasmModule, decode_wasm
 
 FOREIGN: dict[str, tuple[str, str]] = {
-    ".rs.v.md": ("rust", "verifiedmark-rust/0.3"),
-    ".cs.v.md": ("dotnet", "verifiedmark-dotnet/0.3"),
-    ".wasm.v.md": ("wasm", "verifiedmark-wasm/0.3"),
-    ".trn.v.md": ("wasm", "verifiedmark-wasm/0.3"),
-    ".go.v.md": ("core", "verifiedmark-go/0.2"),
-    ".ts.v.md": ("core", "verifiedmark-ts/0.2"),
+    ".rs.v.md": ("rust", "verifiedmark-rust/"),
+    ".cs.v.md": ("dotnet", "verifiedmark-dotnet/"),
+    ".wasm.v.md": ("wasm", "verifiedmark-wasm/"),
+    ".trn.v.md": ("wasm", "verifiedmark-wasm/"),
+    ".go.v.md": ("core", "verifiedmark-go/"),
+    ".ts.v.md": ("core", "verifiedmark-ts/"),
 }
+
+SUPPORTED_REPORT_SCHEMAS = frozenset({"verifiedmark-report/0.4", "verifiedmark-report/0.3"})
+SUPPORTED_CORES = frozenset({CORE, "verifiedmark-core/0.3"})
 
 SUPPORTED_WASM_ABIS = frozenset({"wasm-core-v1", "wasm-core-i64"})
 
@@ -149,7 +152,7 @@ def attest(
         receipt_base = path.parent
     _validate_receipt(report, path, profile)
     entry = _select_evidence(report["evidence"], path, receipt_base, workspace, spec_key)
-    _verify_evidence_header(entry, path, raw, profile)
+    _verify_evidence_header(entry, path, raw, profile, report["profile"])
     if digests := report.get("digests"):
         digest = _select_digest(digests, path, workspace, spec_key)
         if digest:
@@ -158,7 +161,7 @@ def attest(
     overflow, capabilities = _effective_policy(entry["effective_policy"], path)
     wasm = (
         _attested_wasm_artifact(entry, path, receipt_base, workspace)
-        if profile == "verifiedmark-wasm/0.3"
+        if profile.startswith("verifiedmark-wasm/")
         else None
     )
     return AttestedForeign(overflow=overflow, capabilities=capabilities, wasm=wasm)
@@ -180,14 +183,16 @@ def _select_evidence(
     return matches[0]
 
 
-def _verify_evidence_header(entry: dict, path: Path, raw: bytes, profile: str) -> None:
+def _verify_evidence_header(
+    entry: dict, path: Path, raw: bytes, profile: str, report_profile: str
+) -> None:
     if entry["eligible"] is not True:
         raise _problem(f"Ineligible federation evidence for {path.name!r}.")
-    if entry["core"] != CORE:
+    if entry["core"] not in SUPPORTED_CORES:
         raise _problem(
             f"Unsupported Core version {entry['core']!r} in federation evidence for {path.name!r}."
         )
-    if entry["profile"] != profile:
+    if not entry["profile"].startswith(profile) or entry["profile"] != report_profile:
         raise _problem(
             f"Mismatched profile {entry['profile']!r} in federation evidence for {path.name!r}."
         )
@@ -340,10 +345,11 @@ def _valid_receipt_fields(report: dict, profile: str) -> bool:
         and isinstance(digests, dict)
         and isinstance(evidence, list)
         and bool(evidence)
-        and report.get("schema_version") == "verifiedmark-report/0.3"
+        and report.get("schema_version") in SUPPORTED_REPORT_SCHEMAS
         and report.get("passed") is True
         and report.get("stage") == "ok"
-        and report.get("profile") == profile
+        and isinstance(report.get("profile"), str)
+        and report["profile"].startswith(profile)
         and extensions.get("mode") not in {"check", "prove"}
         and extensions.get("core_conformance") != "partial"
     )
