@@ -1,10 +1,10 @@
-# Spec format (`verifiedmark-python/0.2`)
+# Spec format (`verifiedmark-python/0.3`)
 
-Antivenin (`v0.4.0`, available on [PyPI](https://pypi.org/project/antivenin/))
-implements the frozen [`verifiedmark-python/0.2`](https://github.com/bradwestness/verifiedmark/blob/v0.3.0/profiles/python.md)
+Antivenin (`v0.5.0`, available on [PyPI](https://pypi.org/project/antivenin/))
+implements the frozen [`verifiedmark-python/0.3`](https://github.com/bradwestness/verifiedmark/blob/v0.4.0/profiles/python.md)
 language profile on top of
-[VerifiedMark Core 0.3](https://github.com/bradwestness/verifiedmark/blob/v0.3.0/SPEC.md)
-(pinned to `verifiedmark==0.3.0`). It passes all 15/15 Python verdict vectors
+[VerifiedMark Core 0.4](https://github.com/bradwestness/verifiedmark/blob/v0.4.0/SPEC.md)
+(pinned to `verifiedmark==0.4.0`). It passes all 15/15 Python verdict vectors
 and the default, `--wide`, and `--probe-03` shared execution suites. See the
 [Conformance status](https://github.com/bradwestness/antivenin/blob/main/CONFORMANCE.md)
 for the complete audit matrix.
@@ -159,7 +159,7 @@ verify determinism across return values, stdout, and virtual port traces.
   `.verified.json` sidecars, and native execution of digest-attested
   import-free `.wasm` binaries over portable `bool`/`i32`/`i64` exports.
 
-## Running Antivenin (`v0.4.0`)
+## Running Antivenin (`v0.5.0`)
 
 Install from [PyPI](https://pypi.org/project/antivenin/) or run directly with
 `uvx`:
@@ -174,7 +174,7 @@ antivenin doctor
 antivenin verify ./src --json
 ```
 
-Reports conform to `verifiedmark-report/0.3` with structured per-subject
+Reports conform to `verifiedmark-report/0.4` with structured per-subject
 `evidence[]`; a refutation emits diagnostics with the failed obligation, source
 location, and concrete counterexample witness.
 
@@ -185,7 +185,7 @@ checks, diagrams, scenarios, and examples together.
 
 ## Further reading
 
-- [Canonical Python profile (`verifiedmark-python/0.2`)](https://github.com/bradwestness/verifiedmark/blob/v0.3.0/profiles/python.md)
-- [VerifiedMark Core 0.3 (`v0.3.0`)](https://github.com/bradwestness/verifiedmark/blob/v0.3.0/SPEC.md)
+- [Canonical Python profile (`verifiedmark-python/0.3`)](https://github.com/bradwestness/verifiedmark/blob/v0.4.0/profiles/python.md)
+- [VerifiedMark Core 0.4 (`v0.4.0`)](https://github.com/bradwestness/verifiedmark/blob/v0.4.0/SPEC.md)
 - [Antivenin Core conformance audit](https://github.com/bradwestness/antivenin/blob/main/CONFORMANCE.md)
 - [Antivenin on PyPI](https://pypi.org/project/antivenin/)
