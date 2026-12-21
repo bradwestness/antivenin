@@ -454,6 +454,45 @@ h2 { font-family: var(--serif); font-size: clamp(1.65rem, 3vw, 2.25rem); line-he
   gap: 0.6rem 1.35rem;
 }
 
+/* Feature Demo Video */
+.video-ticket {
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--red);
+  background: var(--ticket);
+  box-shadow: 3px 3px 0 #ddc99e;
+  overflow: hidden;
+}
+
+.video-frame-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: var(--deep);
+}
+
+.video-frame-wrap iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
+.video-meta-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 1.25rem;
+  padding: 0.8rem 1.15rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.88rem;
+}
+
+.video-meta-bar a { color: var(--red); font-weight: 700; text-underline-offset: 0.18em; }
+.video-meta-links { display: inline-flex; align-items: center; gap: 0.45rem; }
+
 /* Footer */
 .footer {
   display: flex;
