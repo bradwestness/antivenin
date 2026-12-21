@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 env:
-  VERIFIEDMARK_SHA: e5325fecce517a57f6c06cfe5c58929f7e06dcda
+  VERIFIEDMARK_SHA: e2b7189cfb27c7136fa1af32f372d0a48b2930cd
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

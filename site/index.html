@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183a2d">
-  <meta name="description" content="Antivenin verifies ordinary typed Python against VerifiedMark (*.py.v.md, verifiedmark-python/0.2) contracts with Z3. Install from PyPI with pip or uvx, prove capability boundaries and dataclass invariants, and run Markdown examples in pytest.">
+  <meta name="description" content="Antivenin verifies ordinary typed Python against VerifiedMark (*.py.v.md, verifiedmark-python/0.3) contracts with Z3. Install from PyPI with pip or uvx, prove capability boundaries and dataclass invariants, and run Markdown examples in pytest.">
   <meta name="author" content="Brad Westness">
   <meta property="og:title" content="Antivenin · VerifiedMark for Python">
   <meta property="og:description" content="Markdown contracts, ordinary Python, and a Z3 solver that proves every boundary or finds the concrete input your examples missed.">
@@ -26,7 +26,7 @@
     "codeRepository": "https://github.com/bradwestness/antivenin",
     "programmingLanguage": "Python",
     "license": "https://opensource.org/licenses/MIT",
-    "description": "VerifiedMark (*.py.v.md, verifiedmark-python/0.2) specifications, Z3 formal proofs, injected capability ports, frozen dataclass invariants, Mermaid FSM checks, and pytest integration for ordinary Python.",
+    "description": "VerifiedMark (*.py.v.md, verifiedmark-python/0.3) specifications, Z3 formal proofs, injected capability ports, frozen dataclass invariants, Mermaid FSM checks, and pytest integration for ordinary Python.",
     "author": {
       "@type": "Person",
       "name": "Brad Westness",
@@ -60,7 +60,7 @@
   <main id="main" class="wrapper">
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <p class="eyebrow"><span></span> VerifiedMark for Python &middot; verifiedmark-python/0.2</p>
+        <p class="eyebrow"><span></span> VerifiedMark for Python &middot; verifiedmark-python/0.3</p>
         <h1 id="hero-title">Keep your<br>Python honest.</h1>
         <p class="intro">Write contracts in Markdown beside ordinary typed Python. Antivenin uses Z3 to prove your code meets every boundary or return a concrete input where it breaks. Zero decorators or runtime imports required.</p>
 
@@ -94,9 +94,9 @@
 
     <aside class="status-bar" aria-label="Project status">
       <p>
-        <strong>verifiedmark-python/0.2 (Frozen)</strong>
-        <span>VerifiedMark Core 0.3 (<code>v0.3.0</code>) complete</span>
-        <span>15/15 verdicts &middot; <code>v0.4.0</code> on PyPI</span>
+        <strong>verifiedmark-python/0.3 (Frozen)</strong>
+        <span>VerifiedMark Core 0.4 (<code>v0.4.0</code>) complete</span>
+        <span>15/15 verdicts &middot; <code>v0.5.0</code> on PyPI</span>
       </p>
       <div class="status-links">
         <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/python.md">Profile spec
@@ -184,13 +184,13 @@
       </ul>
     </section>
 
-    <!-- verifiedmark-python/0.2 Profile Highlights -->
+    <!-- verifiedmark-python/0.3 Profile Highlights -->
     <section id="profile-highlights" class="band highlights-band" aria-labelledby="highlights-title">
       <div class="band-header">
-        <p class="band-kicker">Canonical Language Profile &middot; verifiedmark-python/0.2</p>
+        <p class="band-kicker">Canonical Language Profile &middot; verifiedmark-python/0.3</p>
         <h2 id="highlights-title">Built for Idiomatic Python</h2>
         <p class="band-lead">
-          Antivenin implements the frozen <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/python.md"><code>verifiedmark-python/0.2</code></a> profile and checks source statically before importing or executing a single line.
+          Antivenin implements the frozen <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/python.md"><code>verifiedmark-python/0.3</code></a> profile and checks source statically before importing or executing a single line.
         </p>
       </div>
 
@@ -251,7 +251,7 @@
             <h3>Pytest, Gates, LSP &amp; MCP Oracle</h3>
           </div>
           <p>
-            Collect Markdown tables via <code>-p antivenin.pytest_plugin</code>, enforce <code>--min-coverage</code> and <code>--min-mutation</code> gates in <code>verifiedmark-report/0.3</code> JSON with structured <code>evidence[]</code>, get live diagnostics with <code>antivenin lsp</code>, and run an agent oracle via <code>antivenin mcp</code>.
+            Collect Markdown tables via <code>-p antivenin.pytest_plugin</code>, enforce <code>--min-coverage</code> and <code>--min-mutation</code> gates in <code>verifiedmark-report/0.4</code> JSON with structured <code>evidence[]</code>, get live diagnostics with <code>antivenin lsp</code>, and run an agent oracle via <code>antivenin mcp</code>.
           </p>
         </article>
       </div>

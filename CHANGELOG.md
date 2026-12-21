@@ -2,12 +2,15 @@
 
 ## Unreleased
 
+## [0.5.0] - 2026-12-21
+
+- Pin to frozen VerifiedMark `v0.4.0` (`e2b7189c`, PyPI `verifiedmark==0.4.0`) for `verifiedmark-core/0.4`, `verifiedmark-report/0.4`, and frozen `verifiedmark-python/0.3`.
 - Target VerifiedMark Core `0.4` (`verifiedmark-core/0.4`, `verifiedmark-report/0.4`, `verifiedmark-ast/0.4`) and `verifiedmark-python/0.3`:
   - Support dedicated `proc` capability in `## Permissions` (`#94`) via `verifiedmark>=0.4.0`.
   - Support optional `stdin` and `stderr` in inline example tables, `#### Case:`, `#### Scenario:`, and `VirtualHost` (`#93`).
   - Enforce Core `0.4` parse-time validation for `#### Case:` `returns.<field>` / `after <param>` (`#95`), `#### Scenario:` `proc` call-count and inbound `http response status` assertions (`#96`), and strict `## Expect Failure` stages (`#97`).
   - Accept both `verifiedmark-report/0.4` (`verifiedmark-core/0.4`) and `verifiedmark-report/0.3` (`verifiedmark-core/0.3`) foreign federation receipts across all sibling profiles.
-  - Pin CI to VerifiedMark `0.4` draft corpus (`e5325fec`) and run `check-shared-execution.py --probe-04 python`.
+  - Pin CI to frozen VerifiedMark `v0.4.0` (`e2b7189c`) and run `check-shared-execution.py --probe-04 python`.
 
 ## [0.4.0] - 2026-12-19
 
