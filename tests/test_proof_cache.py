@@ -14,11 +14,11 @@ def sample(root: Path) -> tuple[Path, Path]:
     spec = root / "answer.py.v.md"
     spec.write_text(
         "# Answer\n\n## Permissions\n\n- Only: `pure`\n\n"
-        "## Behavior\n\n### `answer() -> bool`\n\n- Returns `result == true`\n",
+        "## Behavior\n\n### `answer(flag: bool) -> bool`\n\n- Returns `result == flag`\n",
         encoding="utf-8",
     )
     source = root / "answer.py"
-    source.write_text("def answer() -> bool:\n    return True\n", encoding="utf-8")
+    source.write_text("def answer(flag: bool) -> bool:\n    return flag\n", encoding="utf-8")
     return spec, source
 
 
@@ -69,7 +69,7 @@ def test_cache_does_not_store_refutations(tmp_path: Path):
     assert run([spec], proof=True, z3=z3)["passed"]
     entries = set(cache.glob("*.unsat"))
 
-    source.write_text("def answer() -> bool:\n    return False\n", encoding="utf-8")
+    source.write_text("def answer(flag: bool) -> bool:\n    return not flag\n", encoding="utf-8")
     report = run([spec], proof=True, z3=z3)
     assert report["stage"] == "proof"
     assert "witness" in report["diagnostics"][0]

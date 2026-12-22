@@ -34,6 +34,7 @@ def validate_executable_syntax(document: SpecDocument, markdown: MarkdownAdapter
     constants = constants_for(document)
     for item in document.functions:
         validate_function_syntax(item, markdown, exports)
+        validate_balanced_bool_examples(document, item, exports[item.name], constants)
         for fuzz_block, line in zip(item.fuzz, markdown.fuzz.get(item.line, ()), strict=True):
             parsed_gens = [
                 parse_generator(generator, None, line, document.limits.overflow, constants)
@@ -52,6 +53,51 @@ def validate_executable_syntax(document: SpecDocument, markdown: MarkdownAdapter
                 )
     for invariant in document.invariants:
         validate_expression(invariant.expression, invariant.line)
+
+
+def validate_balanced_bool_examples(
+    document: SpecDocument, item, signature: Signature, constants: dict
+) -> None:
+    if (
+        document.document_kind != "behavior"
+        or item.unchecked_reason is not None
+        or signature.return_annotation is not bool
+        or any(clause.kind in {"returns", "when_returns"} for clause in item.contracts)
+        or item.scenarios
+        or item.fuzz
+        or item.simulate
+        or document.state_machines
+        or document.sequences
+    ):
+        return
+    outcomes: set[bool] = set()
+    if item.examples is not None:
+        headers = [header.strip().strip("`") for header in item.examples.headers]
+        if "returns" in headers:
+            col = headers.index("returns")
+            for row in item.examples.rows:
+                if col < len(row):
+                    _record_bool_outcome(row[col], constants, outcomes)
+    for case in item.cases:
+        if "returns" in case.bindings:
+            _record_bool_outcome(case.bindings["returns"], constants, outcomes)
+    if outcomes and outcomes != {True, False}:
+        missing = "false" if True in outcomes else "true"
+        raise VerificationError(
+            f"bool export {item.name!r} verified by concrete examples only must cover both "
+            f"'true' and 'false' outcomes (missing {missing!r}).",
+            stage="parse",
+            line=item.line,
+        )
+
+
+def _record_bool_outcome(raw: str, constants: dict, outcomes: set[bool]) -> None:
+    token = raw.strip().strip("`").strip()
+    low = token.lower()
+    if low in {"true", "false"}:
+        outcomes.add(low == "true")
+    elif token in constants and type(constants[token]) is bool:
+        outcomes.add(constants[token])
 
 
 def validate_diagrams(

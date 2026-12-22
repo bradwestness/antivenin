@@ -52,6 +52,7 @@ GATES = (
     "budget",
     "scenario",
     "simulate",
+    "vacuity",
     "coverage",
     "mutation",
 )

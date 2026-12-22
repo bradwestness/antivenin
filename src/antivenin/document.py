@@ -11,6 +11,7 @@ from verifiedmark.syntax import (
     detect_fence_open,
     parse_binding_bullet,
     parse_contract_bullet,
+    parse_unchecked_bullet,
     unwrap_backticks,
 )
 
@@ -380,7 +381,10 @@ class MarkdownAdapter:
             )
         if body.startswith("Param ") and ":" in body:
             return
-        if parse_contract_bullet(body, line) is None:
+        reason, err = parse_unchecked_bullet(body)
+        if err is not None:
+            raise VerificationError(err, stage="parse", line=line)
+        if reason is None and parse_contract_bullet(body, line) is None:
             raise VerificationError(
                 "Expected a Given, When, or Returns clause.", stage="parse", line=line
             )

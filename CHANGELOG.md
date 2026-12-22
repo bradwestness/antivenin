@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Target VerifiedMark Core `0.5` (`verifiedmark-core/0.5`, `verifiedmark-report/0.5`, `verifiedmark-ast/0.5`) and `verifiedmark-python/0.4` (`verifiedmark>=0.5.0,<0.6`):
+  - Support `- Unchecked: \`<reason>\`` on `## Behavior` exports (rejecting empty, un-backticked, duplicate, or `## Interface`/`## Tests` directives, serializing `unchecked_reason` in AST JSON, and reporting `summary.unchecked_exports`).
+  - Enforce Core `0.5` §6.1 no silent prose and §6.5 balanced concrete-only `bool` coverage (including constant-substituted `bool` cells) at `parse`.
+  - Support Core `0.5` §6.3 `exists(i, lo, hi, body)`, `count(i, lo, hi, body)`, and `permutation(a, b)` parsing, binder/arity validation, and Z3 SMT lowering across proofs, fuzzing, and simulations.
+  - Implement Stage 10 `vacuity` trivial-stub non-vacuity checks (`true`/`false` for `bool`, `0` for integers, `""` for `str`/`bytes`) on non-`- Unchecked` `## Behavior` exports, emitting `summary.stub_checks`, `witness: { "kind": "vacuity", "actual": ... }`, and accepting `vacuity` in `## Expect Failure`.
+  - Preserve backward-compatible federation receipt ingestion across `verifiedmark-report/0.5`, `0.4`, and `0.3` (`verifiedmark-core/0.5`, `0.4`, `0.3`).
+  - Pin CI to VerifiedMark `b3069b53` and run `check-shared-execution.py --probe-05 python`.
+
 ## [0.5.0] - 2026-12-21
 
 - Pin to frozen VerifiedMark `v0.4.0` (`e2b7189c`, PyPI `verifiedmark==0.4.0`) for `verifiedmark-core/0.4`, `verifiedmark-report/0.4`, and frozen `verifiedmark-python/0.3`.

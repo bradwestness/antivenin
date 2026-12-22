@@ -6,7 +6,7 @@ from collections.abc import Callable
 from .arithmetic import negative, operate
 from .errors import VerificationError
 from .floating import UNSIGNED_DECIMAL
-from .indexed import indexed
+from .indexed import indexed, permutation_term, quantifier_term
 from .logic import (
     Term,
     byte_literal,
@@ -29,7 +29,6 @@ from .records import (
     tag,
     unwrap,
 )
-from .safety import Requirement
 from .sequences import PREDICATES, UNARY
 from .string_literals import STRING, STRING_TOKEN, decode_string
 from .value_types import NamedType, payload_type
@@ -249,7 +248,10 @@ class Expression:
                     f"{token} requires one argument.", stage="parse", line=self.line
                 )
             return self.variant_builtin(token, args[0])
-        if token in {"old", "load", "load_u8", "forall"} and self.tokens[self.cursor] == "(":
+        if (
+            token in {"old", "load", "load_u8", "forall", "exists", "count", "permutation"}
+            and self.tokens[self.cursor] == "("
+        ):
             return self.indexed_builtin(token)
         if (
             self.tokens[self.cursor] == "."
@@ -331,8 +333,8 @@ class Expression:
 
     def indexed_builtin(self, token: str) -> Term:
         self.expect("(")
-        if token == "forall":
-            return self.quantifier()
+        if token in {"forall", "exists", "count"}:
+            return self.quantifier(token)
         if token == "old":
             return self.pre_state()
         target = self.parse_at(1)
@@ -341,6 +343,10 @@ class Expression:
         self.expect(")")
         if self.syntax_only:
             return SYNTAX_TERM
+        if token == "permutation":
+            target = byte_literal(target, index.sort, self.line)
+            index = byte_literal(index, target.sort, self.line)
+            return permutation_term(target, index, self.cursor, self.line)
         if token == "load_u8":
             require(target, bytes, self.line)
         return indexed(target, index, self.line)
@@ -359,7 +365,7 @@ class Expression:
         finally:
             self.names = original
 
-    def quantifier(self) -> Term:
+    def quantifier(self, kind: str) -> Term:
         name = self.take()
         if name == "result" or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name):
             raise VerificationError(
@@ -380,15 +386,7 @@ class Expression:
             self.names = original
         if self.syntax_only:
             return SYNTAX_TERM
-        lower, upper = (require(bound, int, self.line) for bound in (lower, upper))
-        body = require(body, bool, self.line)
-        domain = f"(and (<= {lower.smt} {symbol}) (< {symbol} {upper.smt}))"
-        quantify = f"(forall (({symbol} Int)) (=> {domain} "
-        safety = tuple(
-            Requirement(quantify + check.formula + "))", check.message, check.line)
-            for check in body.checks
-        )
-        return Term(bool, quantify + body.smt + "))", lower.checks + upper.checks + safety)
+        return quantifier_term(kind, symbol, lower, upper, body, self.line)
 
     def value(self, token: str) -> Term:
         if STRING.fullmatch(token):

@@ -28,12 +28,15 @@ SCENARIO = """
 - Given `fs["order7"] = "queued"`
 - When `available("order7")`
 - Then `returns == true`
+- When `available("missing")`
+- Then `returns == false`
 """
 
 
 def verify_path(tmp_path, given, *, body="    return fs_read(key) is not None", scenario=""):
     spec = tmp_path / "available.py.v.md"
-    spec.write_text(HEADER.format(given=given) + scenario)
+    suffix = scenario if scenario else "- Unchecked: `path confinement proof only`\n"
+    spec.write_text(HEADER.format(given=given) + suffix)
     spec.with_name("available.py").write_text(
         "from collections.abc import Callable\n\n"
         "def available(key: str, *, fs_read: Callable[[str], bytes | None]) -> bool:\n"

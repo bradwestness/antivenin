@@ -1,14 +1,15 @@
-# VerifiedMark Core 0.4 conformance
+# VerifiedMark Core 0.5 conformance
 
-Antivenin (`v0.5.0`) implements the mandatory `verifiedmark-core/0.4` rules for the frozen
-[`verifiedmark-python/0.3` profile](https://github.com/bradwestness/verifiedmark/blob/v0.4.0/profiles/python.md),
-pinned to VerifiedMark [`v0.3.0`](https://github.com/bradwestness/verifiedmark/tree/v0.3.0)
-(`e2b7189c6ac998ab6c8b5eb27753b5fff56a3025` / `e2b7189c`, PyPI `verifiedmark==0.4.0`).
-Its CLI emits `verifiedmark-report/0.4` with per-subject `evidence[]` and
-`extensions.core_conformance = "complete"` and passes all 15/15 Python verdict
-vectors (`conformance/python-verdicts.json`) plus the default, `--wide`,
-`--probe-gates`, `--probe-core`, and `--probe-03` shared execution checks.
-[VerifiedMark Core 0.4](https://github.com/bradwestness/verifiedmark/blob/v0.4.0/SPEC.md)
+Antivenin implements the mandatory `verifiedmark-core/0.5` rules for the
+[`verifiedmark-python/0.4` profile](https://github.com/bradwestness/verifiedmark/blob/main/profiles/python.md),
+pinned in CI to VerifiedMark `b3069b530b5234969bcf865b048aa11a3e905fc1` (`verifiedmark>=0.5.0,<0.6`).
+Its CLI emits `verifiedmark-report/0.5` with per-subject `evidence[]`,
+`summary.stub_checks`, `summary.unchecked_exports`, and
+`extensions.core_conformance = "complete"` (and `verifiedmark-ast/0.5` via MCP
+`verifiedmark_parse`), passing all 70/70 Core structural fixtures, 15/15 Python verdict
+vectors (`conformance/python-verdicts.json`), and the default, `--wide`,
+`--probe-03`, `--probe-04`, and `--probe-05` shared execution checks.
+[VerifiedMark Core 0.5](https://github.com/bradwestness/verifiedmark/blob/main/SPEC.md)
 
 ## Known scope boundaries
 
@@ -29,21 +30,23 @@ vectors (`conformance/python-verdicts.json`) plus the default, `--wide`,
 
 ## Checks
 
-Run the release-pinned `v0.3.0` structural corpus, report fixtures, and 15/15
+Run the pinned Core `0.5` structural corpus, report fixtures, and 15/15
 Python verdict vectors against the reference parser and Antivenin:
 
 ```bash
-uv run python scripts/check_conformance.py /path/to/verifiedmark-v0.3.0 --require-full
-python /path/to/verifiedmark-v0.3.0/scripts/check-shared-execution.py python antivenin verify --json
-python /path/to/verifiedmark-v0.3.0/scripts/check-shared-execution.py --wide python antivenin verify --json
-python /path/to/verifiedmark-v0.3.0/scripts/check-shared-execution.py --probe-04 python antivenin verify --json
+uv run python scripts/check_conformance.py /path/to/verifiedmark --require-full
+python /path/to/verifiedmark/scripts/check-shared-execution.py python antivenin verify --json
+python /path/to/verifiedmark/scripts/check-shared-execution.py --wide python antivenin verify --json
+python /path/to/verifiedmark/scripts/check-shared-execution.py --probe-04 python antivenin verify --json
+python /path/to/verifiedmark/scripts/check-shared-execution.py --probe-05 python antivenin verify --json
 ```
 
-The audit checks the frozen `verifiedmark-core/0.4` document and report
-fixtures, executes all 15/15 `verifiedmark-python/0.3` verdict vectors, and
+The audit checks the `verifiedmark-core/0.5` document and report
+fixtures, executes all 15/15 `verifiedmark-python/0.4` verdict vectors, and
 runs the local Python conformance corpus. CI runs the audit with
-`--require-full` alongside default, `--wide`, and `--probe-03` shared execution
-checks on Python 3.10 and 3.14, pinned to VerifiedMark `v0.4.0` (`e2b7189c`).
+`--require-full` alongside default, `--wide`, `--probe-03`, `--probe-04`, and
+`--probe-05` shared execution checks on Python 3.10 and 3.14, pinned to
+VerifiedMark `b3069b53`.
 
 The filesystem regression checks that a bounded alphanumeric key admits a
 confined read on Z3 4.13.3. It also checks replay of a read and requires proof
@@ -63,11 +66,11 @@ uv run antivenin verify src/antivenin
 | Core sections | What the Python corpus exercises |
 | --- | --- |
 | §2–4, structure and permissions | Release-pinned parser and report schema, Python source pairing, monotonic directory ceilings, and explicitly typed capability ports |
-| §5–7, types and proof | Checked, unbounded, and bit-vector arithmetic, binary64 operations, string and byte predicates, bounded quantifiers, checked indexing, and invariants on frozen records and wrapped values |
+| §5–7, types and proof | Checked, unbounded, and bit-vector arithmetic, binary64 operations, string and byte predicates, bounded quantifiers (`forall`, `exists`, `count`), `permutation`, checked indexing, `- Unchecked: \`<reason>\``, no silent prose, balanced example-only `bool` coverage, and invariants on frozen records and wrapped values |
 | §8, executable acceptance tests | Typed table, Case, and file fixtures, all four standard fuzz generators (with 1-run distinct-endpoint rejection), virtual database, filesystem, HTTP (with cumulative and `in last call` count assertions), clock, RNG and stdout, modeled `Then fails with "<fault>"` assertions, plus seeded simulation with per-seed immutable `let` bindings and replay |
 | §9, diagrams | Exhaustive Mermaid state machines, participant-aware sequence calls (`participant`/`actor Alias as workspace/module`, rejecting duplicate aliases) and stdout assertions across local and imported modules, and closed-world capability-labelled dependency topology |
-| §10, composition | Module and named-type interface refinement with contract-based modular abstraction, module and class bindings, transitive local imports, shared record invariants, capability forwarding, `verifiedmark-report/0.4` `evidence[]`-checked Rust, .NET, WASM (`.wasm.v.md`/`.trn.v.md`), Go, and TypeScript spec imports via `--attestations` receipt bundles or sibling `.verified.json` sidecars, and native execution of digest- and ABI-attested import-free `.wasm` binaries over portable `bool`/`i32`/`i64` exports |
-| §11–12, tests and reports | Native Boolean and unit suites, consistent `## Expect Failure` across `## Tests` and `## Behavior` (rejecting inconclusive solver outcomes), opt-in `--min-coverage` / `--min-mutation` enforcement gates with canonical `coverage` / `mutation` diagnostics and witnesses, structured `evidence[]`, typed counterexamples, and replay witnesses |
+| §10, composition | Module and named-type interface refinement with contract-based modular abstraction, module and class bindings, transitive local imports, shared record invariants, capability forwarding, `verifiedmark-report/0.5` (plus `0.4`/`0.3`) `evidence[]`-checked Rust, .NET, WASM (`.wasm.v.md`/`.trn.v.md`), Go, and TypeScript spec imports via `--attestations` receipt bundles or sibling `.verified.json` sidecars, and native execution of digest- and ABI-attested import-free `.wasm` binaries over portable `bool`/`i32`/`i64` exports |
+| §11–12, tests and reports | Native Boolean and unit suites, consistent `## Expect Failure` across `parse` through `vacuity` (rejecting inconclusive solver outcomes), Full-Count Verification Invariant, Stage 10 `vacuity` trivial-stub non-vacuity checks (`summary.stub_checks` and `summary.unchecked_exports`), opt-in `--min-coverage` / `--min-mutation` enforcement gates with canonical `coverage` / `mutation` diagnostics and witnesses, structured `evidence[]`, typed counterexamples, and replay witnesses |
 
 The frozen report and Markdown fixtures establish parser and schema parity.
 Executable fixtures exercise actual Python functions and checker behavior. The
