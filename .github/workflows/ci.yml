@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 env:
-  VERIFIEDMARK_SHA: e2b7189cfb27c7136fa1af32f372d0a48b2930cd
+  VERIFIEDMARK_SHA: b3069b530b5234969bcf865b048aa11a3e905fc1
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -119,7 +119,7 @@ jobs:
         run: python examples/django-polls/manage.py test polls --noinput
       - if: steps.changes.outputs.run_full == 'true'
         run: antivenin verify --check-pairs src/antivenin examples conformance --json
-      - name: Check Core 0.4 and Python verdicts
+      - name: Check Core 0.5 and Python verdicts
         if: steps.changes.outputs.run_full == 'true'
         run: |
           test "$(git -C "${RUNNER_TEMP}/verifiedmark" rev-parse HEAD)" = "$VERIFIEDMARK_SHA"
@@ -128,3 +128,4 @@ jobs:
           python "${RUNNER_TEMP}/verifiedmark/scripts/check-shared-execution.py" --wide python antivenin verify --json
           python "${RUNNER_TEMP}/verifiedmark/scripts/check-shared-execution.py" --probe-03 python antivenin verify --json
           python "${RUNNER_TEMP}/verifiedmark/scripts/check-shared-execution.py" --probe-04 python antivenin verify --json
+          python "${RUNNER_TEMP}/verifiedmark/scripts/check-shared-execution.py" --probe-05 python antivenin verify --json

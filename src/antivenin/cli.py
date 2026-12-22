@@ -41,7 +41,7 @@ def _parser() -> argparse.ArgumentParser:
         target = commands.add_parser(command, help=help_text)
         target.add_argument("paths", nargs="*", type=Path, default=[Path(".")])
         target.add_argument(
-            "--json", action="store_true", help="Emit a verifiedmark-report/0.4 report."
+            "--json", action="store_true", help="Emit a verifiedmark-report/0.5 report."
         )
         target.add_argument(
             "--attestations",

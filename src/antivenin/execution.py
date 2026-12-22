@@ -20,6 +20,7 @@ from .scenarios import run_scenario
 from .simulation import run_simulation
 from .solver import Solver, SolverInput
 from .state_machine import run_machine
+from .vacuity import check_vacuity
 from .value_types import report_inputs, report_value
 
 if TYPE_CHECKING:
@@ -255,6 +256,10 @@ def run_pipeline(checked: Scan, z3: SolverInput, counters: Counters, *, proof: b
                 checked.diagnostics.append(issue)
                 return
         active = execution_order(remaining) if metric == "proofs" else remaining
+    if proof:
+        active = _run_vacuity_stage(active, z3, checked, counters)
+        if checked.diagnostics:
+            return
     for module in active:
         if module.expected is not None:
             checked.diagnostics.append(
@@ -265,3 +270,21 @@ def run_pipeline(checked: Scan, z3: SolverInput, counters: Counters, *, proof: b
                     witness={"kind": "scenario", "seed": 0},
                 )
             )
+
+
+def _run_vacuity_stage(
+    active: list[CheckedModule], z3: SolverInput, checked: Scan, counters: Counters
+) -> list[CheckedModule]:
+    remaining = []
+    for module in active:
+        passed, total, issue = check_vacuity(module, z3)
+        counters.stub_passed += passed
+        counters.stub_total += total
+        if issue is None:
+            remaining.append(module)
+        elif expects_failure(module.expected, issue):
+            checked.expected_failures += 1
+        else:
+            checked.diagnostics.append(issue)
+            return []
+    return remaining

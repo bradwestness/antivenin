@@ -14,10 +14,11 @@ from .contract import TOKEN, Expression
 from .document import FunctionSpec
 from .errors import VerificationError
 from .fuzz_generators import Generator, parse_generator
+from .indexed import collection_definitions
 from .logic import Term, conjunction, literal
 from .records import Records, VariantUnion, as_python, from_python
 from .signature import ports_for
-from .solver import SolverInput, query
+from .solver import SolverInput, query, status
 from .value_types import Value, payload_type, report_inputs, report_value
 from .virtual_host import VirtualHost
 
@@ -211,13 +212,16 @@ def run_fuzz(
         f"(define-fun fuzz{index} () Bool {term.smt})\n"
         for index, (_, (term, *_rest)) in enumerate(rows)
     )
+    collections = collection_definitions(declarations)
     variables = " ".join(f"fuzz{index}" for index in range(len(rows)))
-    output = query(
-        z3,
-        f"(set-logic ALL)\n{solver_definitions(fuzz.records)}{declarations}"
-        f"(check-sat)\n(get-value ({variables}))\n",
-    )
+    header = f"(set-logic ALL)\n{solver_definitions(fuzz.records)}{collections}"
+    output = query(z3, f"{header}{declarations}(check-sat)\n(get-value ({variables}))\n")
     verdicts = {int(index): result for index, result in VERDICT.findall(output)}
+    if output.startswith("sat\n"):
+        for index, (_, (term, *_rest)) in enumerate(rows):
+            if index not in verdicts:
+                verdict = status(z3, f"{header}(assert (not {term.smt}))\n")
+                verdicts[index] = "true" if verdict == "unsat" else "false"
     if not output.startswith("sat\n") or set(verdicts) != set(range(len(rows))):
         raise VerificationError(
             "Could not decode concrete fuzz verdicts.", stage="tool", line=fuzz.line

@@ -59,8 +59,8 @@ class NativeVerificationTests(unittest.TestCase):
                 "## Permissions\n- Only: `pure`\n\n"
                 "## Expect Failure\n- Stage: `check`\n- Contains: `second`\n\n"
                 "## Behavior\n\n"
-                "### `first(x: int) -> int`\n\n"
-                "### `second(x: int) -> int`\n",
+                "### `first(x: int) -> int`\n- Returns `result == x`\n\n"
+                "### `second(x: int) -> int`\n- Returns `result == x`\n",
                 encoding="utf-8",
             )
             (root / "bad_check.py").write_text(
@@ -81,7 +81,7 @@ class NativeVerificationTests(unittest.TestCase):
                 "## Permissions\n- Only: `pure`\n\n"
                 "## Expect Failure\n- Stage: `export`\n\n"
                 "## Behavior\n\n"
-                "### `f(x: int) -> int`\n",
+                "### `f(x: int) -> int`\n- Returns `result == x`\n",
                 encoding="utf-8",
             )
             (root / "bad_export.py").write_text(

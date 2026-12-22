@@ -5,13 +5,14 @@ from types import NoneType
 
 from .arithmetic import at_boundary
 from .errors import VerificationError
+from .indexed import collection_definitions
 from .integer_smt import UNBOUNDED_BIT_OPERATIONS
 from .logic import DATATYPES, Term, byte_literal, conjunction, literal, require, smt_sort
 from .records import Enumeration, Records, VariantUnion, as_python, from_python, named_declarations
 from .safety import Requirement
 from .signature import ports_for
 from .smt_model import decode_value, expressions, read_values
-from .solver import SolverInput, query
+from .solver import SolverInput, query, status
 from .value_types import BUFFER, EnumValue, NamedType, RecordValue, Sort, Value, payload_type
 from .virtual_host import VirtualHost
 
@@ -125,8 +126,26 @@ class ConcreteCalls:
         return value
 
     def truth(self, term: Term) -> bool | None:
+        if any(
+            marker in term.smt
+            for marker in ("(forall ", "(exists ", "count_range", "count_seq_int", "count_str_unit")
+        ):
+            return self._decide_bool(term)
         result = self.evaluate([term])
         return result[0] if result is not None else None
+
+    def _decide_bool(self, term: Term) -> bool | None:
+        safe = conjunction([Term(bool, check.formula) for check in term.checks])
+        header = (
+            f"(set-logic ALL)\n{solver_definitions(self.records)}"
+            f"{collection_definitions(term.smt + ' ' + safe.smt)}"
+        )
+        if (
+            safe.smt != "true"
+            and status(self.z3, f"{header}(assert (not {safe.smt}))\n") != "unsat"
+        ):
+            return None
+        return status(self.z3, f"{header}(assert (not {term.smt}))\n") == "unsat"
 
     def evaluate(self, arguments: list[Term]) -> list[Value] | None:
         try:
@@ -149,10 +168,11 @@ class ConcreteCalls:
             f"(define-fun {name} () {smt_sort(term.sort)} {term.smt})\n"
             for name, term in symbols.items()
         )
+        collections = collection_definitions(definitions + safe.smt)
         names = " ".join(symbols)
         output = query(
             self.z3,
-            f"(set-logic ALL)\n{solver_definitions(self.records)}{definitions}"
+            f"(set-logic ALL)\n{solver_definitions(self.records)}{collections}{definitions}"
             f"(define-fun valid () Bool {safe.smt})\n(check-sat)\n(get-value (valid {names}))\n",
         )
         values = read_values(output, {"valid", *symbols})

@@ -75,7 +75,8 @@ def test_bounded_indexed_bytes_have_their_unsigned_range(tmp_path: Path):
         tmp_path,
         "def value(frame: bytes) -> int:\n    return 256 * frame[0] + frame[1]\n",
         "### `value(frame: bytes) -> int`\n\n"
-        "- Given `len(frame) == 2`\n- Returns `0 <= result <= 65535`\n",
+        "- Given `len(frame) == 2`\n- Returns `0 <= result <= 65535`\n\n"
+        '| frame | returns |\n| --- | --- |\n| b"\\x01\\x02" | 258 |\n',
     )
     assert run([spec], proof=True, z3=Z3)["passed"]
 

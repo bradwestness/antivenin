@@ -29,8 +29,10 @@ FOREIGN: dict[str, tuple[str, str]] = {
     ".ts.v.md": ("core", "verifiedmark-ts/"),
 }
 
-SUPPORTED_REPORT_SCHEMAS = frozenset({"verifiedmark-report/0.4", "verifiedmark-report/0.3"})
-SUPPORTED_CORES = frozenset({CORE, "verifiedmark-core/0.3"})
+SUPPORTED_REPORT_SCHEMAS = frozenset(
+    {"verifiedmark-report/0.5", "verifiedmark-report/0.4", "verifiedmark-report/0.3"}
+)
+SUPPORTED_CORES = frozenset({CORE, "verifiedmark-core/0.4", "verifiedmark-core/0.3"})
 
 SUPPORTED_WASM_ABIS = frozenset({"wasm-core-v1", "wasm-core-i64"})
 

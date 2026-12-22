@@ -165,7 +165,8 @@ class ReplayAndNegativeTests(unittest.TestCase):
             "| data | returns |\n"
             "| --- | --- |\n"
             '| @file("fixtures/expected.bin") | @file("fixtures/expected.bin") |\n\n'
-            "### `echo_text(data: str) -> str`\n",
+            "### `echo_text(data: str) -> str`\n"
+            "- Unchecked: `exercised in text fixture`\n",
         )
         report = run([bytes_spec], proof=True, z3=Z3 or "missing")
         self.assertEqual(validate_report(report), [])
@@ -181,7 +182,8 @@ class ReplayAndNegativeTests(unittest.TestCase):
             "# fixtures/files\n\n"
             "## Permissions\n- Only: `pure`\n\n"
             "## Behavior\n\n"
-            "### `echo_bytes(data: bytes) -> bytes`\n\n"
+            "### `echo_bytes(data: bytes) -> bytes`\n"
+            "- Unchecked: `exercised in bytes fixture`\n\n"
             "### `echo_text(data: str) -> str`\n\n"
             "| data | returns |\n"
             "| --- | --- |\n"

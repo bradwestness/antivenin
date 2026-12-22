@@ -11,6 +11,7 @@ from .arithmetic import boundary_checks
 from .contract import Expression
 from .document import FunctionSpec
 from .errors import IndeterminateDiagnostic, SolverIndeterminate, VerificationError
+from .indexed import collection_definitions
 from .integer_smt import UNBOUNDED_BIT_OPERATIONS
 from .invariants import RecordModel
 from .logic import DATATYPES, Term, binary, conjunction, literal, sequence_checks, smt_sort, unary
@@ -220,9 +221,18 @@ def prove(proof: Proof, z3: SolverInput, spec: str, name: str) -> Diagnostic | N
     )
     records = proof.records.records if proof.records is not None else {}
     record_declarations = named_declarations(records)
+    used_smt = " ".join(
+        [
+            proof.given.smt,
+            *(term.smt for term in proof.assumptions),
+            *(ob.postcondition.smt for ob in proof.entry_checks),
+            *(ob.postcondition.smt for ob in proof.obligations),
+        ]
+    )
+    collections = collection_definitions(used_smt)
     base = (
         "(set-logic ALL)\n(set-option :smt.random_seed 0)\n"
-        f"{DATATYPES}{UNBOUNDED_BIT_OPERATIONS}{record_declarations}{declarations}{sequence_domains(proof.symbols)}"
+        f"{DATATYPES}{UNBOUNDED_BIT_OPERATIONS}{collections}{record_declarations}{declarations}{sequence_domains(proof.symbols)}"
         f"(assert {integer_domains(proof).smt})\n"
     )
     if issue := prove_obligations(proof.entry_checks, base, proof, z3, spec, name):

@@ -18,6 +18,7 @@ from .constants import constants_for
 from .dependencies import Dependencies, resolve
 from .discovery import discover, local_review_pair, missing_review_pair
 from .document import (
+    FunctionSpec,
     MarkdownAdapter,
     adapt,
     declared_capabilities,
@@ -25,11 +26,7 @@ from .document import (
     verify_function_profile,
 )
 from .errors import VerificationError, earliest_diagnostics
-from .examples import (
-    Example,
-    FixtureData,
-    examples_for,
-)
+from .examples import Example, FixtureData, examples_for
 from .execution import run_examples as run_examples
 from .execution import run_pipeline
 from .execution import run_scenarios as run_scenarios
@@ -42,18 +39,13 @@ from .metrics import Metrics, run_measured
 from .modular import Callee
 from .module_proofs import analyze_functions, compile_proofs, named_refinements, validate_exports
 from .mutation import MutationInput
-from .native import (
-    EXPECTED_FAILURE_KINDS,
-    NativeTest,
-    expected_parse_failure,
-    expects_failures,
-)
+from .native import EXPECTED_FAILURE_KINDS, NativeTest, expected_parse_failure, expects_failures
 from .preflight import validate_executable_syntax
 from .proof import Proof
 from .proof_selection import prove_selected
 from .python_module import parse_python
 from .records import Records
-from .refinement import check_refinement_signatures, compile_interface
+from .refinement import Interface, check_refinement_signatures, compile_interface
 from .reports import collect_checked_inputs, verification_report
 from .scenarios import Scenario, scenarios_for
 from .simulation import Simulation, simulations_for
@@ -96,6 +88,9 @@ class CheckedModule:
     effective_overflow: str = "unbounded"
     effective_limits: tuple[tuple[str, str], ...] = ()
     checked_inputs: tuple[tuple[str, str], ...] = ()
+    specs: tuple[FunctionSpec, ...] = ()
+    interfaces: tuple[Interface, ...] = ()
+    unchecked_exports: int = 0
 
 
 @dataclass(frozen=True)
@@ -124,6 +119,8 @@ class Counters:
     simulations: int = 0
     sequences: int = 0
     state_machines: int = 0
+    stub_passed: int = 0
+    stub_total: int = 0
 
 
 def check_module(
@@ -389,6 +386,13 @@ def read_and_check_module(
         effective_overflow=document.limits.overflow,
         effective_limits=tuple(sorted(document.limits.directives.items())),
         checked_inputs=collect_checked_inputs(path, source, module.digest, graph, linked),
+        specs=tuple(specs),
+        interfaces=tuple(interfaces),
+        unchecked_exports=(
+            sum(1 for item in document.functions if item.unchecked_reason is not None)
+            if document.document_kind == "behavior"
+            else 0
+        ),
         mutation=None
         if native
         or capabilities

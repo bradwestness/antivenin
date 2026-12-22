@@ -49,9 +49,9 @@ def test_metrics_cover_only_executed_branches_and_filter_equivalent_mutants(tmp_
 
 @pytest.mark.parametrize("add_example", [False, True])
 def test_examples_can_kill_a_mutant_that_satisfies_the_contract(tmp_path: Path, add_example: bool):
-    behavior = "### `decide(units: int) -> int`\n\n- Given `units >= 1`\n- Returns `result >= 0`\n"
+    behavior = "### `decide(units: int) -> int`\n\n- Given `units >= 2`\n- Returns `result >= 1`\n"
     if add_example:
-        behavior += "\n| units | returns |\n| --- | --- |\n| 1 | 2 |\n"
+        behavior += "\n| units | returns |\n| --- | --- |\n| 2 | 3 |\n"
     spec = pair(tmp_path, "def decide(units: int) -> int:\n    return units + 1\n", behavior)
 
     ordinary = run([spec], proof=True, z3=Z3)
@@ -188,11 +188,11 @@ def test_branchless_function_has_100_percent_coverage(tmp_path: Path):
 
 
 def test_min_mutation_gate_reports_witness_and_counts_outside_given_kills(tmp_path: Path):
-    # Surviving mutant when only weak postcondition exists (units + 1 -> units - 1 still >= 0).
+    # Surviving mutant when only weak postcondition exists (units + 1 -> units - 1 still >= 1).
     weak = pair(
         tmp_path,
         "def decide(units: int) -> int:\n    return units + 1\n",
-        "### `decide(units: int) -> int`\n\n- Given `units >= 1`\n- Returns `result >= 0`\n",
+        "### `decide(units: int) -> int`\n\n- Given `units >= 2`\n- Returns `result >= 1`\n",
     )
     buf = io.StringIO()
     with redirect_stdout(buf):

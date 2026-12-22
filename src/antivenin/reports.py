@@ -56,6 +56,7 @@ def _evidence_entry(module: "CheckedModule", *, eligible: bool) -> dict:
 
 
 def verification_report(checked: "Scan", counters: "Counters", mode: str) -> dict:
+    unchecked = sum(module.unchecked_exports for module in checked.checked)
     report = build_report(
         diagnostics=checked.diagnostics,
         specs_checked=checked.count,
@@ -63,11 +64,17 @@ def verification_report(checked: "Scan", counters: "Counters", mode: str) -> dic
         tool_name="antivenin",
         tool_version=__version__,
         examples_checked=counters.examples,
+        unchecked_exports=unchecked,
     )
     report["summary"]["proofs_proved"] = counters.proofs
     report["summary"]["state_machines_verified"] = counters.state_machines
     report["summary"]["fuzz_runs"] = counters.fuzz_runs
     report["summary"]["simulations_run"] = counters.simulations
+    if mode == "verify" and (counters.stub_total > 0 or report["passed"]):
+        report["summary"]["stub_checks"] = {
+            "count": counters.stub_passed,
+            "total": counters.stub_total,
+        }
     report["extensions"] = {
         "mode": mode,
         "profile_status": "frozen",
