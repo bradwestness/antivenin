@@ -117,9 +117,9 @@ canonical `coverage` and `mutation` pipeline stages.
 
 ## Python profile
 
-Antivenin implements [VerifiedMark Core 0.5](https://github.com/bradwestness/verifiedmark/blob/main/SPEC.md)
-and the [`verifiedmark-python/0.4` profile](https://github.com/bradwestness/verifiedmark/blob/main/profiles/python.md)
-(`verifiedmark>=0.5.0,<0.6`). It emits `verifiedmark-report/0.5`
+Antivenin implements [VerifiedMark Core 0.5](https://github.com/bradwestness/verifiedmark/blob/v0.5.0/SPEC.md)
+and the frozen [`verifiedmark-python/0.4` profile](https://github.com/bradwestness/verifiedmark/blob/v0.5.0/profiles/python.md)
+(pinned to `verifiedmark==0.5.0`). It emits `verifiedmark-report/0.5`
 with structured `evidence[]`, `summary.stub_checks` / `summary.unchecked_exports`, source locations,
 and concrete inputs on refutation. Unsupported
 constructs are verification errors. See [Core conformance status and checks](CONFORMANCE.md).

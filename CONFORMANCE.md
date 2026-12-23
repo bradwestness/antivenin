@@ -1,15 +1,16 @@
 # VerifiedMark Core 0.5 conformance
 
-Antivenin implements the mandatory `verifiedmark-core/0.5` rules for the
-[`verifiedmark-python/0.4` profile](https://github.com/bradwestness/verifiedmark/blob/main/profiles/python.md),
-pinned in CI to VerifiedMark `b3069b530b5234969bcf865b048aa11a3e905fc1` (`verifiedmark>=0.5.0,<0.6`).
+Antivenin (`v0.6.0`) implements the mandatory `verifiedmark-core/0.5` rules for the frozen
+[`verifiedmark-python/0.4` profile](https://github.com/bradwestness/verifiedmark/blob/v0.5.0/profiles/python.md),
+pinned in CI to VerifiedMark [`v0.5.0`](https://github.com/bradwestness/verifiedmark/tree/v0.5.0)
+(`ae5132446998ae684436a29dc481da227708d18f` / `ae513244`, PyPI `verifiedmark==0.5.0`).
 Its CLI emits `verifiedmark-report/0.5` with per-subject `evidence[]`,
 `summary.stub_checks`, `summary.unchecked_exports`, and
 `extensions.core_conformance = "complete"` (and `verifiedmark-ast/0.5` via MCP
 `verifiedmark_parse`), passing all 70/70 Core structural fixtures, 15/15 Python verdict
 vectors (`conformance/python-verdicts.json`), and the default, `--wide`,
 `--probe-03`, `--probe-04`, and `--probe-05` shared execution checks.
-[VerifiedMark Core 0.5](https://github.com/bradwestness/verifiedmark/blob/main/SPEC.md)
+[VerifiedMark Core 0.5](https://github.com/bradwestness/verifiedmark/blob/v0.5.0/SPEC.md)
 
 ## Known scope boundaries
 
@@ -46,7 +47,7 @@ fixtures, executes all 15/15 `verifiedmark-python/0.4` verdict vectors, and
 runs the local Python conformance corpus. CI runs the audit with
 `--require-full` alongside default, `--wide`, `--probe-03`, `--probe-04`, and
 `--probe-05` shared execution checks on Python 3.10 and 3.14, pinned to
-VerifiedMark `b3069b53`.
+VerifiedMark `v0.5.0` (`ae513244`).
 
 The filesystem regression checks that a bounded alphanumeric key admits a
 confined read on Z3 4.13.3. It also checks replay of a read and requires proof
