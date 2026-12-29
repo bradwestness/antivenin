@@ -1,0 +1,69 @@
+; Pure-Terrane browser Wasm controller for `antivenin.westness.cc` (`antivenin_site_client/main`).
+(module antivenin_site_client/main
+  (use std/core/cursor as cur)
+  (use ext/browser/js as js)
+  (use ext/browser/dom as dom)
+  (use ext/browser/ux as ux)
+  (use ext/browser/device as dev)
+
+  (fn is_copy_ok
+    (params (ref status bytes))
+    (eff)
+    (ret bool)
+    (body
+      (ret (call cur::bytes_eq status "ok"))))
+
+  (fn mount_copy_install
+    (params)
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (let btn (call js::query_el "#copy-install"))
+      (let cmd (call js::query_el "#install-cmd"))
+      (if (or (le btn 0) (le cmd 0))
+        (then
+          (do (call js::drop btn))
+          (do (call js::drop cmd))
+          (ret unit)))
+      (do (call js::drop cmd))
+      (let on_click (lambda js::JsHandler
+                      (cap)
+                      (params (val _e i64) (val _u i64))
+                      (let code_el (call js::query_el "#install-cmd"))
+                      (if (gt code_el 0)
+                        (then
+                          (let txt (call js::get_str code_el "textContent"))
+                          (do (call js::drop code_el))
+                          (let on_cp (lambda dom::JsCallback
+                                       (cap)
+                                       (params (ref st_s bytes))
+                                       (if (call is_copy_ok st_s)
+                                         (then
+                                           (let prev_tid (call js::get_i64 js::JS_STATE "copyTid"))
+                                           (if (gt prev_tid 0)
+                                             (then (do (call ux::timeout_clear prev_tid))))
+                                           (do (call dom::add_class "#copy-install" "copied"))
+                                           (let on_t (lambda js::TextCallback
+                                                       (cap)
+                                                       (params (ref _v bytes))
+                                                       (do (call dom::remove_class "#copy-install" "copied"))
+                                                       (do (call js::set_num js::JS_STATE "copyTid" 0))
+                                                       (ret unit)))
+                                           (let tid (call ux::timeout_set 1600 on_t))
+                                           (do (call js::set_num js::JS_STATE "copyTid" tid))))
+                                       (ret "")))
+                          (let _c (call dev::clipboard_write txt on_cp))))
+                      (ret 0)))
+      (do (call js::on_event btn "click" on_click))
+      (do (call js::drop btn))
+      (ret unit)))
+
+  (fn mount
+    (params)
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (do (call ux::mount_theme_toggle "#theme-toggle" "antivenin-theme" true))
+      (do (call mount_copy_install))
+      (ret unit)))
+)
