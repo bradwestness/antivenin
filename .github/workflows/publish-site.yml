@@ -29,6 +29,8 @@ jobs:
           sudo apt-get install -y z3
 
       - name: Install Terrane
+        env:
+          TERRANE_VERSION: "1.0.0"
         run: |
           curl -fsSL https://raw.githubusercontent.com/bradwestness/terrane/main/install.sh | sh
           echo "$HOME/.terrane/bin" >> "$GITHUB_PATH"
