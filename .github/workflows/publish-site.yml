@@ -18,10 +18,32 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Install Z3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+
+      - name: Install Terrane
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/bradwestness/terrane/main/install.sh | sh
+          echo "$HOME/.terrane/bin" >> "$GITHUB_PATH"
+
+      - name: Verify site Plates
+        run: |
+          terrane verify site
+          terrane verify site/client
+
+      - name: Build site with Slipform + Tarmac + Browser Wasm
+        run: |
+          mkdir -p .terrane site-dist/wasm site-dist/assets
+          terrane build site/client -o site-dist/wasm/site.wasm
+          terrane build site --native -o .terrane/site-builder
+          ./.terrane/site-builder site-dist
 
       - name: Configure Pages
         uses: actions/configure-pages@v6
@@ -29,7 +51,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          path: site
+          path: site-dist
 
   deploy:
     needs: build

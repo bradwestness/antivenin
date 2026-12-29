@@ -8,3 +8,5 @@ build/
 dist/
 .coverage
 /examples/django-polls/db.sqlite3*
+.terrane/
+site-dist/
