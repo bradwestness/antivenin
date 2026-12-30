@@ -3,6 +3,8 @@
   (use std/alloc/str_buf as sb)
   (use std/fs/file as fs)
   (use std/text/str as tstr)
+  (use ext/slipform/site_index as idx)
+  (use ext/slipform/serve as sserve)
   (use ext/browser/bridge as br)
   (use antivenin_site/views/index as index_view)
   (use antivenin_site/views/sitemap as sitemap_view)
@@ -20,6 +22,172 @@
         (set i (add i 1)))
       (ret i)))
 
+  (fn is_ws
+    (params (val c i64))
+    (eff)
+    (ret bool)
+    (body (ret (or (eq c 32) (eq c 9) (eq c 10) (eq c 13)))))
+
+  (fn is_arg_sep
+    (params (val c i64))
+    (eff)
+    (ret bool)
+    (body (ret (or (eq c 0) (eq c 32) (eq c 9) (eq c 10) (eq c 13)))))
+
+  (fn skip_ws
+    (params (ref s bytes) (val start i64) (val end i64))
+    (eff)
+    (req (and (ge start 0) (ge end start) (le end (len s))))
+    (ens (and (ge result start) (le result end)))
+    (ret i64)
+    (body
+      (let_mut i start)
+      (while (inv (and (ge i start) (le i end))) (decreases (sub end i))
+        (and (lt i end) (call is_arg_sep (load_u8 s i)))
+        (set i (add i 1)))
+      (ret i)))
+
+  (fn find_ws
+    (params (ref s bytes) (val start i64) (val end i64))
+    (eff)
+    (req (and (ge start 0) (ge end start) (le end (len s))))
+    (ens (and (ge result start) (le result end)))
+    (ret i64)
+    (body
+      (let_mut i start)
+      (while (inv (and (ge i start) (le i end))) (decreases (sub end i))
+        (and (lt i end) (not (call is_arg_sep (load_u8 s i))))
+        (set i (add i 1)))
+      (ret i)))
+
+  (fn bytes_eq
+    (params (ref a bytes) (ref b bytes))
+    (eff)
+    (ret bool)
+    (body
+      (let n (len a))
+      (if (ne n (len b)) (then (ret false)))
+      (let_mut i 0)
+      (while (inv (and (ge i 0) (le i n))) (decreases (sub n i)) (lt i n)
+        (if (ne (load_u8 a i) (load_u8 b i)) (then (ret false)))
+        (set i (add i 1)))
+      (ret true)))
+
+  (fn is_digits
+    (params (ref s bytes))
+    (eff)
+    (ret bool)
+    (body
+      (let n (len s))
+      (if (eq n 0) (then (ret false)))
+      (let_mut i 0)
+      (while (inv (and (ge i 0) (le i n))) (decreases (sub n i)) (lt i n)
+        (let c (load_u8 s i))
+        (if (or (lt c 48) (gt c 57)) (then (ret false)))
+        (set i (add i 1)))
+      (ret true)))
+
+  (fn parse_port_or
+    (params (ref s bytes) (val def_port i64))
+    (eff)
+    (ens (and (ge result 1) (le result 65535)))
+    (ret i64)
+    (body
+      (let fb (select (and (ge def_port 1) (le def_port 65535)) def_port 8080))
+      (let n (len s))
+      (if (eq n 0) (then (ret fb)))
+      (let_mut i 0)
+      (let_mut acc 0)
+      (while (inv (and (ge i 0) (le i n) (ge acc 0) (le acc 100000))) (decreases (sub n i)) (lt i n)
+        (let c (load_u8 s i))
+        (if (or (lt c 48) (gt c 57)) (then (ret fb)))
+        (if (lt acc 10000) (then (set acc (add (mul acc 10) (sub c 48)))) (else (ret fb)))
+        (set i (add i 1)))
+      (ret (select (and (ge acc 1) (le acc 65535)) acc fb))))
+
+  (fn arg_has_flag
+    (params (ref args bytes) (ref flag bytes))
+    (eff)
+    (ret bool)
+    (body
+      (let n (len args))
+      (let_mut i 0)
+      (while (inv (and (ge i 0) (le i n))) (decreases (sub n i)) (lt i n)
+        (let s (call skip_ws args i n))
+        (if (ge s n) (then (ret false)))
+        (let e (call find_ws args s n))
+        (if (call bytes_eq (subslice_bytes args s (sub e s)) flag) (then (ret true)))
+        (set i (select (gt e i) e n)))
+      (ret false)))
+
+  (fn arg_port
+    (params (ref args bytes) (val def_port i64))
+    (eff alloc)
+    (ens (and (ge result 1) (le result 65535)))
+    (ret i64)
+    (body
+      (let n (len args))
+      (let_mut i 0)
+      (let_mut next_is_port false)
+      (let_mut after_serve false)
+      (let_mut port (call parse_port_or "" def_port))
+      (while (inv (and (ge i 0) (le i n) (ge port 1) (le port 65535))) (decreases (sub n i)) (lt i n)
+        (let s (call skip_ws args i n))
+        (if (ge s n) (then (set i n))
+          (else
+            (let e (call find_ws args s n))
+            (let tok (subslice_bytes args s (sub e s)))
+            (if next_is_port
+              (then (set port (call parse_port_or tok port)) (set next_is_port false) (set after_serve false))
+              (else
+                (if (call bytes_eq tok "--port")
+                  (then (set next_is_port true) (set after_serve false))
+                  (else
+                    (if (and (gt (len tok) 7) (call tstr::starts_with tok "--port="))
+                      (then (set port (call parse_port_or (subslice_bytes tok 7 (sub (len tok) 7)) port))
+                            (set after_serve false))
+                      (else
+                        (if (call bytes_eq tok "--serve")
+                          (then (set after_serve true))
+                          (else
+                            (if after_serve
+                              (then (set port (call parse_port_or tok port)) (set after_serve false)))))))))))
+            (set i (select (gt e i) e n)))))
+      (ret port)))
+
+  (fn arg_out_dir
+    (params (ref args bytes))
+    (eff alloc)
+    (ret bytes)
+    (body
+      (let n (len args))
+      (let_mut i 0)
+      (let_mut skip_next false)
+      (let_mut after_serve false)
+      (while (inv (and (ge i 0) (le i n))) (decreases (sub n i)) (lt i n)
+        (let s (call skip_ws args i n))
+        (if (ge s n) (then (set i n))
+          (else
+            (let e (call find_ws args s n))
+            (let tok (subslice_bytes args s (sub e s)))
+            (if skip_next
+              (then (set skip_next false) (set after_serve false))
+              (else
+                (if (call bytes_eq tok "--port")
+                  (then (set skip_next true) (set after_serve false))
+                  (else
+                    (if (call bytes_eq tok "--serve")
+                      (then (set after_serve true))
+                      (else
+                        (if (and after_serve (call is_digits tok))
+                          (then (set after_serve false))
+                          (else
+                            (set after_serve false)
+                            (if (not (call tstr::starts_with tok "--port="))
+                              (then (ret tok)))))))))))
+            (set i (select (gt e i) e n)))))
+      (ret "site-dist")))
+
   (fn join_path
     (params (ref a bytes) (ref b_part bytes))
     (eff alloc)
@@ -31,6 +199,51 @@
         (then (do (call sb::str_buf_push_u8 buf 47))))
       (do (call sb::str_buf_push_bytes buf b_part))
       (ret (call sb::str_buf_finish buf))))
+
+  (fn append_html_ids
+    (params (mut out sb::StrBuf) (ref slug bytes) (ref html bytes))
+    (eff alloc)
+    (ret unit)
+    (body
+      (let n (len html))
+      (let_mut i 0)
+      (while (inv (and (ge i 0) (le i n))) (decreases (sub n i)) (le (add i 5) n)
+        (if (and (call is_ws (load_u8 html i)) (eq (load_u8 html (add i 1)) 105)
+                 (eq (load_u8 html (add i 2)) 100) (eq (load_u8 html (add i 3)) 61)
+                 (eq (load_u8 html (add i 4)) 34))
+          (then
+            (let vs (add i 5))
+            (let_mut ve vs)
+            (while (inv (and (ge ve vs) (le ve n))) (decreases (sub n ve))
+              (and (lt ve n) (ne (load_u8 html ve) 34))
+              (set ve (add ve 1)))
+            (if (and (lt ve n) (gt ve vs))
+              (then
+                (do (call sb::str_buf_push_bytes out slug))
+                (do (call sb::str_buf_push_u8 out 9))
+                (do (call sb::str_buf_push_slice out html vs (sub ve vs)))
+                (do (call sb::str_buf_push_u8 out 10))))
+            (set i (select (lt ve n) (add ve 1) n)))
+          (else (set i (add i 1)))))
+      (ret unit)))
+
+  (fn check_page_links
+    (params (ref page_slug bytes) (ref html bytes))
+    (eff alloc io)
+    (ens (or (eq result 0) (eq result 1)))
+    (ret i64)
+    (body
+      (let anchors_b (call sb::str_buf_new 1024))
+      (do (call append_html_ids anchors_b page_slug html))
+      (do (call append_html_ids anchors_b "Home" html))
+      (let anchors_tsv (call sb::str_buf_finish anchors_b))
+      (let bad_links (call idx::ssg_check_links page_slug html "Home\nindex\n" anchors_tsv))
+      (if (gt (len bad_links) 0)
+        (then
+          (do (host io.write_bytes "ext/slipform link check failed:\n"))
+          (do (host io.write_bytes bad_links))
+          (ret 1)))
+      (ret 0)))
 
   (fn copy_assets_dir
     (params (ref out_dir bytes))
@@ -61,13 +274,16 @@
 
   (fn main
     (params (ref args bytes))
-    (eff alloc io fs)
+    (eff alloc async clock fs io net rng)
     (ens (or (eq result 0) (eq result 1)))
     (ret i64)
     (body
-      (let raw_out (call tstr::trim args))
-      (let out_dir (select (gt (len raw_out) 0) raw_out "site-dist"))
-      (if (not (call fs::write_bytes (call join_path out_dir "index.html") (call index_view::render)))
+      (let is_serve (call arg_has_flag args "--serve"))
+      (let out_dir (call arg_out_dir args))
+      (let index_html (call index_view::render))
+      (if (ne (call check_page_links "index" index_html) 0)
+        (then (ret 1)))
+      (if (not (call fs::write_bytes (call join_path out_dir "index.html") index_html))
         (then (ret 1)))
       (if (not (call fs::write_bytes (call join_path out_dir "sitemap.xml") (call sitemap_view::render)))
         (then (ret 1)))
@@ -82,12 +298,17 @@
       (let asset_cnt (call copy_assets_dir out_dir))
       (if (lt asset_cnt 0)
         (then (ret 1)))
-      (let msg (call sb::str_buf_new 128))
-      (do (call sb::str_buf_push_bytes msg "antivenin site-builder ok: index.html, sitemap.xml, terrane.boot.mjs, "))
+      (let msg (call sb::str_buf_new 160))
+      (do (call sb::str_buf_push_bytes msg "antivenin site-builder ok: index.html (0 broken links), sitemap.xml, terrane.boot.mjs, "))
       (do (call sb::str_buf_push_i64 msg asset_cnt))
       (do (call sb::str_buf_push_bytes msg " assets -> "))
       (do (call sb::str_buf_push_bytes msg out_dir))
       (do (call sb::str_buf_push_u8 msg 10))
       (do (host io.write_bytes (call sb::str_buf_finish msg)))
+      (if is_serve
+        (then
+          (let port (call arg_port args 8080))
+          (let rc (call sserve::slipform_serve out_dir "127.0.0.1" port true))
+          (ret (select (eq rc 0) 0 1))))
       (ret 0)))
 )
